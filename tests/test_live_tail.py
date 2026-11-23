@@ -287,6 +287,42 @@ class PainelTests(unittest.TestCase):
         self.assertEqual(fora, [])
         self.assertEqual(bar.value(), bar.maximum())
 
+    def test_gruda_no_fim_com_a_capa_atras_de_outra_janela(self):
+        from PySide6.QtWidgets import QWidget
+
+        pasta = Path(tempfile.mkdtemp(prefix="scriba_live_"))
+        app = self._app(pasta)
+        win = self._win(app)
+        self._espera_leitura(win)
+        outra = QWidget()   # o Teams na frente
+        outra.resize(800, 600)
+        outra.show()
+        outra.raise_()
+        outra.activateWindow()
+        self.addCleanup(outra.close)
+        fora = self._call_rodando(win, app, pasta, 2.0)
+        bar = win._lt_view.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)
+        self.assertEqual(fora, [])
+        self.assertEqual(bar.value(), bar.maximum())
+
+    def test_gruda_no_fim_minimizada_e_ao_voltar_da_bandeja(self):
+        pasta = Path(tempfile.mkdtemp(prefix="scriba_live_"))
+        app = self._app(pasta)
+        win = self._win(app)
+        self._espera_leitura(win)
+        bar = win._lt_view.verticalScrollBar()
+        win.showMinimized()
+        self.assertEqual(self._call_rodando(win, app, pasta, 1.5), [])
+        win.showNormal()
+        self._call_rodando(win, app, pasta, 0.5)
+        win.hide()   # fechou para a bandeja: as falas seguem chegando
+        self._call_rodando(win, app, pasta, 1.0)
+        win.show()
+        self._call_rodando(win, app, pasta, 0.5)
+        self.assertGreater(bar.maximum(), 0)
+        self.assertEqual(bar.value(), bar.maximum())
+
 if __name__ == "__main__":
     unittest.main()
 
