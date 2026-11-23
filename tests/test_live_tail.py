@@ -224,6 +224,68 @@ class PainelTests(unittest.TestCase):
         self.assertTrue(win._lt_panel.isHidden())
         self.assertEqual(win.height(), altura)   # alongou e voltou
 
+    def _call_rodando(self, win, app, pasta, segundos, depois=None):
+        """Como na call: o timer da capa lendo e as falas e a frase provisória chegando
+        no meio, com o layout do documento terminando nas voltas do loop."""
+        from PySide6.QtCore import QEventLoop, QTimer
+
+        n = {"i": 0}
+        fora = []
+        bar = win._lt_view.verticalScrollBar()
+
+        def chega():
+            i = n["i"]
+            n["i"] += 1
+            s = "mic" if i % 2 else "loopback"
+            with open(pasta / f"{s}.live.jsonl", "a", encoding="utf-8") as f:
+                f.write(_linha(i * 5.0, f"{i}: a gente revisa o roteiro de testes e depois "
+                                        "segue com a homologacao do pedido de compra"))
+            app.partials = {"loopback": (i * 5.0 + 2, "e ai o pessoal " * (1 + i % 4))}
+
+        def confere():
+            if bar.maximum() > 0 and bar.value() < bar.maximum() - 4:
+                fora.append((n["i"], bar.value(), bar.maximum()))
+
+        win._lt_timer.start(40)
+        feeder, checker, loop = QTimer(), QTimer(), QEventLoop()
+        feeder.timeout.connect(chega)
+        checker.timeout.connect(confere)
+        feeder.start(25)
+        checker.start(110)
+        if depois:
+            QTimer.singleShot(int(segundos * 500), depois)
+        QTimer.singleShot(int(segundos * 1000), loop.quit)
+        loop.exec()
+        feeder.stop()
+        checker.stop()
+        win._lt_timer.stop()
+        return fora
+
+    def test_rolagem_gruda_no_fim_enquanto_as_falas_chegam(self):
+        pasta = Path(tempfile.mkdtemp(prefix="scriba_live_"))
+        app = self._app(pasta)
+        win = self._win(app)
+        self._espera_leitura(win)
+        fora = self._call_rodando(win, app, pasta, 2.5)
+        bar = win._lt_view.verticalScrollBar()
+        self.assertGreater(bar.maximum(), 0)   # o texto passou da altura do painel
+        self.assertEqual(fora, [])
+        self.assertEqual(bar.value(), bar.maximum())
+
+    def test_rolar_para_cima_segura_a_posicao_e_voltar_ao_fim_gruda_de_novo(self):
+        pasta = Path(tempfile.mkdtemp(prefix="scriba_live_"))
+        app = self._app(pasta)
+        win = self._win(app)
+        self._espera_leitura(win)
+        bar = win._lt_view.verticalScrollBar()
+        self._call_rodando(win, app, pasta, 1.5)
+        bar.setValue(10)   # o usuário subiu para reler
+        self._call_rodando(win, app, pasta, 1.0)
+        self.assertEqual(bar.value(), 10)
+        bar.setValue(bar.maximum())   # voltou ao fim
+        fora = self._call_rodando(win, app, pasta, 1.5)
+        self.assertEqual(fora, [])
+        self.assertEqual(bar.value(), bar.maximum())
 
 if __name__ == "__main__":
     unittest.main()

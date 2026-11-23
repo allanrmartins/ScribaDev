@@ -213,7 +213,9 @@ class MainWindow(QWidget):
         self._lt_partials: dict = {}     # texto provisório (memória do app), por stream
         self._lt_fading = False          # alguma correção do vocabulário ainda sumindo
         self._lt_vocab_ready = False
-        self._lt_scroll_pending = False  # render pediu "rolar até o fim" e ainda não rolou
+        self._lt_stick = True            # grudado no fim; só a rolagem do usuário solta/regruda
+        self._lt_pos = 0                 # posição em que o usuário deixou (quando solto)
+        self._lt_scrolling = False       # rolagem nossa (setHtml/reaplicar), não do usuário
 
         self.setWindowTitle(f"ScribaDev v{__version__}")
         self.setMinimumSize(520, 560)
@@ -377,6 +379,13 @@ class MainWindow(QWidget):
         self._lt_view.setObjectName("liveTranscriptView")
         self._lt_view.setOpenLinks(False)
         self._lt_view.setFixedHeight(_LT_HEIGHT)
+        # o máximo da barra cresce DEPOIS do setHtml (o layout do documento termina em
+        # voltas do loop): comparar posição com máximo para saber se está "no fim" soltava
+        # a rolagem sozinha. O estado só muda com a rolagem do usuário e é reaplicado a
+        # cada mudança de tamanho do texto.
+        lt_bar = self._lt_view.verticalScrollBar()
+        lt_bar.valueChanged.connect(self._lt_user_scroll)
+        lt_bar.rangeChanged.connect(lambda *_: self._lt_apply_scroll())
         lv.addWidget(self._lt_view)
         self._lt_panel.setVisible(False)
         cv.addWidget(self._lt_panel)
@@ -879,6 +888,7 @@ class MainWindow(QWidget):
             self._lt_tail = LiveTail(folder)   # outra gravação (ou capa aberta no meio)
             self._lt_partials = {}
             self._lt_vocab_ready = False       # o vocabulário carrega na 1ª leitura (thread)
+            self._lt_stick = True
             self._render_transcript(force_bottom=True)
             self._show_transcript(True)
         pfn = getattr(self.app, "live_partials", None)
@@ -927,14 +937,12 @@ class MainWindow(QWidget):
         t = theme.active()
         lines = self._lt_tail.lines if self._lt_tail is not None else []
         partials = sorted((self._lt_partials or {}).items(), key=lambda kv: kv[1][0])
-        bar = self._lt_view.verticalScrollBar()
-        # "no fim" também se a rolagem da atualização anterior ainda não aconteceu (duas
-        # atualizações no mesmo ciclo perdiam o "grudado no fim")
-        no_fim = force_bottom or self._lt_scroll_pending or bar.value() >= bar.maximum() - 4
+        if force_bottom:
+            self._lt_stick = True
         if not lines and not partials:
             self._lt_fading = False
-            self._lt_view.setHtml(f"<span style='color:{t.muted}'>Ouvindo… o texto aparece "
-                                  "aqui enquanto as pessoas falam.</span>")
+            self._lt_set_html(f"<span style='color:{t.muted}'>Ouvindo… o texto aparece "
+                              "aqui enquanto as pessoas falam.</span>")
             return
 
         def rotulo(stream: str, cor: str) -> str:
@@ -971,16 +979,33 @@ class MainWindow(QWidget):
             rows.append(f"<p style='margin:0 0 6px 0'>{hora(start)}&nbsp; {rotulo(stream, cor)}"
                         f"&nbsp; <i style='color:{t.faint}'>{html.escape(texto)}</i></p>")
         self._lt_fading = fading
-        valor = bar.value()
-        self._lt_view.setHtml("".join(rows))
-        # o máximo da barra só se atualiza depois do layout do documento: rola na volta do loop
-        self._lt_scroll_pending = no_fim
+        self._lt_set_html("".join(rows))
 
-        def _rola() -> None:
-            bar.setValue(bar.maximum() if no_fim else valor)
-            self._lt_scroll_pending = False
+    def _lt_set_html(self, html: str) -> None:
+        """Troca o texto sem que o setHtml (que zera a barra) conte como rolagem do usuário."""
+        antes, self._lt_scrolling = self._lt_scrolling, True   # reentrante: o rangeChanged
+        try:                                                    # dispara DENTRO do setHtml
+            self._lt_view.setHtml(html)
+        finally:
+            self._lt_scrolling = antes
+        self._lt_apply_scroll()
+        QTimer.singleShot(0, self._lt_apply_scroll)   # o layout pode terminar depois
 
-        QTimer.singleShot(0, _rola)
+    def _lt_apply_scroll(self) -> None:
+        bar = self._lt_view.verticalScrollBar()
+        antes, self._lt_scrolling = self._lt_scrolling, True
+        try:
+            bar.setValue(bar.maximum() if self._lt_stick else min(self._lt_pos, bar.maximum()))
+        finally:
+            self._lt_scrolling = antes
+
+    def _lt_user_scroll(self, value: int) -> None:
+        """Rolagem do usuário: subir solta do fim (para reler); voltar ao fim gruda de novo."""
+        if self._lt_scrolling:
+            return
+        bar = self._lt_view.verticalScrollBar()
+        self._lt_stick = value >= bar.maximum() - 4
+        self._lt_pos = value
 
     def _show_transcript(self, on: bool) -> None:
         """Mostra/esconde o painel e alonga a capa para ele caber sem espremer as notas.
