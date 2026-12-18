@@ -212,6 +212,7 @@ Na primeira execução, o **Assistente de perfil** abre sozinho: você descreve 
 | `scribadev purge` | apaga gravações já transcritas além do prazo de retenção (`--days N` sobrepõe, `--dry-run` só lista) |
 | `scribadev search "termos"` | busca nas reuniões indexadas (texto, `--client`, `--participant`, datas); `--json` p/ agentes de IA |
 | `scribadev show <id-ou-pasta>` | mostra a nota de uma reunião (`--transcript` p/ a transcrição; `--json` p/ agentes) |
+| `scribadev live` | o que está sendo falado na call em andamento (`--desde 10m`; `--json` p/ agentes; precisa do motor `apple` com "Transcrever ao vivo") |
 | `scribadev reindex` | reconstrói o índice de busca a partir das pastas |
 | `scribadev timesheet list\|add\|export\|import` | apontamento de horas (opcional — ver [Apontamento de horas](#apontamento-de-horas-opcional)) |
 
@@ -234,7 +235,7 @@ Para quem precisa lançar horas num sistema da empresa: o módulo de **Apontamen
 
 ### Perguntar sobre as suas reuniões no Claude Code
 
-O repo traz a skill **`scriba-reunioes`** (`.claude/skills/`): abrindo o [Claude Code](https://claude.com/claude-code) na pasta do projeto, você pergunta em linguagem natural — *"qual foi a última reunião do cliente X?"*, *"o que ficou pendente na call de ontem?"* — e a IA consulta o índice local via `scribadev search --json` / `show`. Tudo 100% na sua máquina. Para usar a skill a partir de **qualquer pasta**, crie uma junction/symlink dela em `~/.claude/skills/`.
+O repo traz a skill **`scriba-reunioes`** (`.claude/skills/`): abrindo o [Claude Code](https://claude.com/claude-code) na pasta do projeto, você pergunta em linguagem natural — *"qual foi a última reunião do cliente X?"*, *"o que ficou pendente na call de ontem?"*, e no meio de uma call *"o que você acha do que o cliente acabou de pedir?"* — e a IA consulta o índice local via `scribadev search --json` / `show` (e `live`, para a call em andamento). Tudo 100% na sua máquina. Para usar a skill a partir de **qualquer pasta**, crie uma junction/symlink dela em `~/.claude/skills/`.
 
 ## O que sai no `notas.md`
 

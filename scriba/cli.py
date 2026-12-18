@@ -198,6 +198,14 @@ def main(argv: list[str] | None = None) -> int:
     p_show.add_argument("--json", action="store_true",
                         help="saída JSON (meta + participantes + pendências + resumo; com --transcript inclui a transcrição)")
 
+    p_live = sub.add_parser(
+        "live", help="o que está sendo falado na call EM ANDAMENTO (precisa do motor apple + ao vivo)")
+    p_live.add_argument("--desde", metavar="DURACAO",
+                        help="só os últimos N minutos/segundos/horas da call (ex.: 10m, 90s, 1h)")
+    p_live.add_argument("--pasta", metavar="PASTA",
+                        help="lê esta pasta de gravação em vez de procurar a que está gravando agora")
+    p_live.add_argument("--json", action="store_true", help="saída JSON p/ agentes/skills")
+
     p_upd = sub.add_parser("update", help="checa atualizações (e aplica via git pull, se for instalação via git)")
     p_upd.add_argument("--check", action="store_true", help="só verifica se há nova versão, sem aplicar")
 
@@ -373,6 +381,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_search(args)
     if args.cmd == "show":
         return cmd_show(args)
+    if args.cmd == "live":
+        return cmd_live(args)
     if args.cmd == "update":
         return cmd_update(args)
     if args.cmd == "timesheet":
@@ -753,6 +763,140 @@ def cmd_show(args) -> int:
         print(transcript or "(a nota não tem a seção de transcrição completa)")
         return 0
     print(summary or md.strip())
+    return 0
+
+
+def _duracao_s(texto: str) -> float:
+    """"10m" / "90s" / "1h" / "15" (minutos) -> segundos. ValueError se não entender."""
+    t = (texto or "").strip().lower()
+    mult = {"s": 1, "m": 60, "h": 3600}
+    if t and t[-1] in mult:
+        n, m = t[:-1], mult[t[-1]]
+    else:
+        n, m = t, 60
+    valor = float(n.replace(",", "."))
+    if valor <= 0:
+        raise ValueError(texto)
+    return valor * m
+
+
+def _gravacao_em_andamento(rec_dir: Path) -> Path | None:
+    """A pasta com status "recording" mais recente (pela data de início) ou None."""
+    import json
+
+    achadas = []
+    for meta_path in rec_dir.rglob("meta.json"):
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if meta.get("status") == "recording":
+            achadas.append((meta.get("started_at") or "", meta_path.parent))
+    return max(achadas, key=lambda x: x[0])[1] if achadas else None
+
+
+def cmd_live(args) -> int:
+    """`scribadev live`: a transcrição AO VIVO de uma call que ainda está gravando
+    (os `<stream>.live.jsonl` que o helper da Apple escreve durante a call, os mesmos
+    que a capa mostra), em ordem de tempo, com Você (mic) / Outros (loopback) e o
+    vocabulário aplicado. Só lê: não toca no gravador nem no helper.
+
+    É o que a skill scriba-reunioes usa para dar contexto/opinião no meio da call.
+    Durante a call não existe nome de quem fala (a diarização é no fim) e o texto
+    vem do modo rápido da Apple (troca ~2-3% das palavras vs. a nota final).
+
+    rc: 0 ok (mesmo sem fala ainda) · 1 nenhuma gravação em andamento · 2 pasta
+    inválida/duração inválida · 3 gravação sem transcrição ao vivo."""
+    import json
+    from datetime import datetime, timedelta
+
+    from . import config
+    from .live_tail import OUTROS, VOCE, LiveTail, corretor_do_vocabulario
+    from .stt_apple import LIVE_SUFFIX
+
+    janela = None
+    if args.desde:
+        try:
+            janela = _duracao_s(args.desde)
+        except ValueError:
+            print(f"erro: duração inválida em --desde: {args.desde!r} (ex.: 10m, 90s, 1h)")
+            return 2
+    cfg = config.load()
+    if args.pasta:
+        folder = Path(args.pasta)
+        if not folder.is_dir():
+            print(f"erro: pasta de gravação não encontrada: {args.pasta}")
+            return 2
+    else:
+        folder = _gravacao_em_andamento(cfg.output.resolved_recordings_dir())
+        if folder is None:
+            print("nenhuma call sendo gravada agora.")
+            return 1
+    try:
+        meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    if not any((folder / f"{s}{LIVE_SUFFIX}").exists() for s in (VOCE, OUTROS)):
+        ligado = cfg.whisper.engine == "apple" and cfg.whisper.live
+        if ligado:
+            print("a transcrição ao vivo ainda não começou nesta gravação "
+                  "(na 1ª vez o helper da Apple compila; tente de novo em alguns segundos).")
+        else:
+            print("esta gravação não tem transcrição ao vivo: ela só existe com o motor "
+                  "'apple' e 'Transcrever ao vivo' ligados (Configurações > Transcrição).")
+        return 3
+
+    try:
+        corretor = corretor_do_vocabulario(cfg.whisper.hotwords)
+    except Exception:
+        corretor = None   # vocabulário é enfeite: sem ele, o texto sai como veio
+    tail = LiveTail(folder, corretor)
+    tail.poll()
+
+    try:
+        inicio = datetime.fromisoformat(meta.get("started_at") or "")
+    except ValueError:
+        inicio = None
+    gravando = meta.get("status") == "recording"
+    if gravando and inicio is not None:
+        decorrido = max(0.0, (datetime.now() - inicio).total_seconds())
+    else:
+        decorrido = max((ln.start for ln in tail.lines), default=0.0)
+    corte = decorrido - janela if janela is not None else None
+
+    quem = {VOCE: "Você", OUTROS: "Outros"}
+    falas = []
+    for ln in tail.lines:
+        if corte is not None and ln.start < corte:
+            continue
+        texto = " ".join(t for t, _orig in ln.pieces) if ln.pieces else ln.text
+        hora = (inicio + timedelta(seconds=ln.start)).strftime("%H:%M:%S") if inicio else None
+        falas.append({"at": hora, "offset_s": round(ln.start, 1),
+                      "who": quem.get(ln.stream, ln.stream), "text": texto})
+
+    titulo = (meta.get("title") or meta.get("meeting_title") or "").strip()
+    if args.json:
+        _print_json({
+            "folder": str(folder),
+            "status": meta.get("status") or "",
+            "recording": gravando,
+            "title": titulo,
+            "started_at": meta.get("started_at") or "",
+            "elapsed_s": round(decorrido),
+            "window_s": round(janela) if janela is not None else None,
+            "lines": falas,
+        })
+        return 0
+    _utf8_out()
+    estado = "gravando" if gravando else (meta.get("status") or "?")
+    cab = f"{titulo or folder.name} · {estado} · {int(decorrido // 60)} min"
+    print(cab + (f" · últimos {args.desde}" if janela is not None else ""))
+    if not falas:
+        print("(ninguém falou nada ainda" + (" nesse intervalo)" if janela is not None else ")"))
+        return 0
+    for f in falas:
+        quando = f["at"] or f"+{int(f['offset_s'] // 60):02d}:{int(f['offset_s'] % 60):02d}"
+        print(f"[{quando}] {f['who']}: {f['text']}")
     return 0
 
 
