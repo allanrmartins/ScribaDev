@@ -26,7 +26,7 @@ import threading
 from datetime import date, datetime
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QBrush, QColor, QKeySequence, QShortcut
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDateEdit, QDialog, QDialogButtonBox,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -44,10 +44,20 @@ _WEEK = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
 _LOCATIONS = ("", "Base", "In Loco", "Remoto")
 # coluna "Origem" da aba Sugestões (origens desconhecidas aparecem cruas)
 _ORIGIN_LABELS = {"scriba": "Call", "claude": "Claude", "manual": "Manual", "import": "Planilha"}
-_COL_EXTRA = 5    # flag de hora extra (grade e fila) - coluna própria, não
-                  # mais concatenada na descrição (a coluna H da planilha)
+_COL_EXTRA = 5    # flag de hora extra OU a compensar (grade e fila) - coluna
+                  # própria, não mais concatenada na descrição (a coluna H da
+                  # planilha); as duas flags se excluem, então cabem numa coluna
+# amostras do pior caso por coluna (negrito) que a largura tem de comportar
+_FIT_ENTRIES = {1: ("00:00",), _COL_EXTRA: ("compensar",)}
 _COL_POSTED = 6   # checkbox "Lançado" da grade (a coluna J da planilha)
 _HHMM = re.compile(r"\d\d:\d\d")
+
+
+def _kind_label(e: dict) -> str:
+    """Texto da coluna "Extra": hora extra (paga) ou a compensar (banco de horas)."""
+    if e["overtime"]:
+        return "extra"
+    return "compensar" if e.get("comp_time") else ""
 
 
 def _fmt_min(minutes: int) -> str:
@@ -147,7 +157,8 @@ def _group_conflict(entries: list[dict]) -> str | None:
 def _merge_entries(entries: list[dict]) -> dict:
     """Rascunho da FUSÃO de N apontamentos do mesmo dia (agrupar): horário do
     primeiro início ao último fim, descrições concatenadas com "; " (dedupe sem
-    caixa, na ordem do dia), extra se QUALQUER um for extra; cliente, projeto e
+    caixa, na ordem do dia), extra se QUALQUER um for extra (senão a compensar
+    se qualquer um for - extra vence: as duas se excluem); cliente, projeto e
     local vêm do primeiro que tiver. O resultado alimenta o _EntryDialog - o
     usuário revisa e ajusta antes de qualquer gravação."""
     sel = sorted(entries, key=lambda e: (e["start_time"], e["end_time"]))
@@ -160,6 +171,8 @@ def _merge_entries(entries: list[dict]) -> dict:
             descs.append(d)
     merged["description"] = "; ".join(descs)
     merged["overtime"] = int(any(e["overtime"] for e in sel))
+    merged["comp_time"] = int(not merged["overtime"]
+                              and any(e.get("comp_time") for e in sel))
     merged["client_name"] = next((e["client_name"] for e in sel if e["client_name"]), None)
     merged["client_text"] = next((e["client_text"] for e in sel if e["client_text"]), "")
     merged["project_code"] = next((e["project_code"] for e in sel if e["project_code"]), None)
@@ -306,7 +319,7 @@ class TimesheetWindow(QWidget):
 
         self._tree = self._make_tree(
             ["Horário", "Total", "Cliente", "Projeto", "Descrição", "Extra", "Lançado"],
-            widths=(150, 48, 140, 120, 0, 52, 64), stretch=4)
+            widths=(150, 48, 140, 120, 0, 52, 64), stretch=4, fit=_FIT_ENTRIES)
         # multi-seleção: "Agrupar selecionados…" do menu de contexto funde
         # apontamentos fragmentados do dia num lançamento só
         self._tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -326,16 +339,26 @@ class TimesheetWindow(QWidget):
         lay.addWidget(self._footer)
         return page
 
-    def _make_tree(self, headers: list[str], widths: tuple, stretch: int) -> QTreeWidget:
+    def _make_tree(self, headers: list[str], widths: tuple, stretch: int,
+                   fit: dict[int, tuple[str, ...]] | None = None) -> QTreeWidget:
         tree = QTreeWidget()
         tree.setHeaderLabels(headers)
         tree.setRootIsDecorated(True)
         tree.setSelectionMode(QAbstractItemView.SingleSelection)
         tree.setAllColumnsShowFocus(True)
         tree.header().setStretchLastSection(False)
+        # largura fixa é PISO: cresce até caber o cabeçalho e as amostras de
+        # `fit` (em negrito, o pior caso: total do dia, flag extra/compensar) -
+        # px fixos cortavam "11:00" e "compensar" conforme a fonte e o zoom
+        tree.ensurePolished()
+        bold = QFont(tree.font())
+        bold.setBold(True)
+        fm_bold, fm_head = QFontMetrics(bold), tree.header().fontMetrics()
         for i, w in enumerate(widths):
             if w:
-                tree.setColumnWidth(i, w)
+                need = max([fm_head.horizontalAdvance(headers[i])]
+                           + [fm_bold.horizontalAdvance(x) for x in (fit or {}).get(i, ())])
+                tree.setColumnWidth(i, max(w, need + 24))   # 24: padding da célula
         tree.header().setSectionResizeMode(stretch, tree.header().ResizeMode.Stretch)
         return tree
 
@@ -383,7 +406,8 @@ class TimesheetWindow(QWidget):
             "client_history", {})), "")
         return {"work_date": today, "start_time": start, "end_time": end,
                 "client_name": None, "client_text": client, "project_code": None,
-                "project_text": "", "description": "", "overtime": 0, "location": ""}
+                "project_text": "", "description": "", "overtime": 0, "comp_time": 0,
+                "location": ""}
 
     def _mark_day(self) -> None:
         """Dia especial (feriado, férias…): diálogo próprio com data + nota."""
@@ -800,7 +824,7 @@ class TimesheetWindow(QWidget):
 
         self._queue_tree = self._make_tree(
             ["Horário", "Total", "Cliente", "Projeto", "Descrição", "Extra"],
-            widths=(150, 48, 140, 120, 0, 52), stretch=4)
+            widths=(150, 48, 140, 120, 0, 52), stretch=4, fit=_FIT_ENTRIES)
         lay.addWidget(self._queue_tree, 1)
 
         btns = QHBoxLayout()
@@ -1026,21 +1050,21 @@ class TimesheetWindow(QWidget):
                               if data["queue"] else "A lançar")
 
     def _entry_cells(self, e: dict, with_date: bool = False) -> list[str]:
-        # hora extra tem coluna própria (flag "extra" destacado), não entra
-        # mais concatenada na descrição
+        # hora extra / a compensar têm coluna própria (flag destacado), não
+        # entram mais concatenadas na descrição
         cells = [f"{e['start_time']}-{e['end_time']}", _fmt_min(e["minutes"]),
                  e["client_name"] or e["client_text"] or "-",
                  e["project_code"] or e["project_text"] or "",
                  (e["description"] or "").strip(),
-                 "extra" if e["overtime"] else ""]
+                 _kind_label(e)]
         if with_date:
             cells.insert(0, _day_label(e["work_date"]))
         return cells
 
     def _mark_extra(self, item: QTreeWidgetItem, e: dict) -> None:
-        """Destaque do flag de hora extra: azul (info) e negrito - vence
-        inclusive o âmbar de linha sugerida (aplicar DEPOIS)."""
-        if not e["overtime"]:
+        """Destaque do flag de hora extra / a compensar: azul (info) e negrito -
+        vence inclusive o âmbar de linha sugerida (aplicar DEPOIS)."""
+        if not _kind_label(e):
             return
         item.setForeground(_COL_EXTRA, QBrush(QColor(theme.active().info)))
         f = item.font(_COL_EXTRA)
@@ -1299,6 +1323,18 @@ class _EntryDialog(QDialog):
         self._desc.setPlainText(entry["description"] or "")
         self._extra = widgets.AnimatedCheckBox("hora extra")
         self._extra.setChecked(bool(entry["overtime"]))
+        # a compensar (banco de horas) e extra (paga) se excluem: marcar uma
+        # desmarca a outra
+        self._comp = widgets.AnimatedCheckBox("horas a compensar")
+        self._comp.setChecked(bool(entry.get("comp_time")) and not entry["overtime"])
+        self._extra.toggled.connect(lambda on: on and self._comp.setChecked(False))
+        self._comp.toggled.connect(lambda on: on and self._extra.setChecked(False))
+        kinds = QHBoxLayout()
+        kinds.setContentsMargins(0, 0, 0, 0)
+        kinds.setSpacing(18)
+        kinds.addWidget(self._extra)
+        kinds.addWidget(self._comp)
+        kinds.addStretch(1)
         self._location = QComboBox()
         self._location.addItems(_LOCATIONS)
         self._location.setCurrentText(entry["location"] or "")
@@ -1309,7 +1345,7 @@ class _EntryDialog(QDialog):
         form.addRow("Projeto:", self._project)
         form.addRow("Descrição:", self._desc)
         form.addRow("Local:", self._location)
-        form.addRow("", self._extra)
+        form.addRow("", kinds)
         lay.addLayout(form)
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Save).setText("Salvar")
@@ -1508,6 +1544,7 @@ class _EntryDialog(QDialog):
             # grade, no Excel e no Multi Dados (precedente do _bigtext do settings)
             "description": " ".join(self._desc.toPlainText().split()),
             "overtime": self._extra.isChecked(),
+            "comp_time": self._comp.isChecked(),
             "location": self._location.currentText(),
         }
 

@@ -37,7 +37,7 @@ log = logging.getLogger("scriba.timesheet_db")
 # (mesmo racional do meetings_index.DB_PATH: isolar APP_DIR num teste já redireciona
 # o banco). O boot do app aponta para cá o override de [timesheet].db_path.
 DB_PATH = None
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _DDL_V1 = (
     """CREATE TABLE clients (
@@ -141,10 +141,18 @@ _DDL_V3 = (
         WHERE source_key IS NOT NULL""",
 )
 
+# v4: "horas a compensar" - trabalho fora do horário que vai para o banco de
+# horas em vez de ser pago como extra. Flag irmã de overtime e EXCLUSIVA com ela
+# (um apontamento é extra OU a compensar): as duas dividem a coluna "Extra" da
+# grade e a coluna H da planilha.
+_DDL_V4 = (
+    "ALTER TABLE entries ADD COLUMN comp_time INTEGER NOT NULL DEFAULT 0",
+)
+
 # Migrações incrementais: {versão alvo: passos que levam da versão anterior até
 # ela}. Cada passo é um SQL (DDL) ou um callable(conn) quando precisa de Python
 # (ex.: backfill do alias_norm, que o SQLite não calcula).
-_MIGRATIONS: dict[int, tuple] = {1: _DDL_V1, 2: (_migrate_v2,), 3: _DDL_V3}
+_MIGRATIONS: dict[int, tuple] = {1: _DDL_V1, 2: (_migrate_v2,), 3: _DDL_V3, 4: _DDL_V4}
 
 _ENTRY_STATUSES = ("suggested", "confirmed", "discarded")
 
@@ -235,13 +243,19 @@ def _minutes_between(start_time: str, end_time: str) -> int:
     return mins
 
 
+def _check_kind(overtime, comp_time) -> None:
+    """Hora extra (paga) e hora a compensar (banco de horas) se excluem."""
+    if overtime and comp_time:
+        raise ValueError("o apontamento é hora extra OU hora a compensar, não os dois")
+
+
 # -- apontamentos (entries) ---------------------------------------------------
 
 def add_entry(*, work_date: str, start_time: str, end_time: str,
               client_id: int | None = None, client_text: str = "",
               project_id: int | None = None, project_text: str = "",
-              description: str = "", overtime: bool = False, location: str = "",
-              posted: bool = False, origin: str = "manual",
+              description: str = "", overtime: bool = False,
+              comp_time: bool = False, location: str = "", posted: bool = False, origin: str = "manual",
               status: str = "confirmed", meeting_folder: str | None = None,
               meeting_started_at: str | None = None) -> int:
     """Insere um apontamento e devolve o id. Valida data/horas; minutes é derivado.
@@ -250,6 +264,7 @@ def add_entry(*, work_date: str, start_time: str, end_time: str,
     com posted_at coerente."""
     _check_date(work_date)
     minutes = _minutes_between(start_time, end_time)
+    _check_kind(overtime, comp_time)
     if status not in _ENTRY_STATUSES:
         raise ValueError(f"status inválido: {status!r}")
     now = _now()
@@ -257,11 +272,12 @@ def add_entry(*, work_date: str, start_time: str, end_time: str,
         cur = conn.execute(
             """INSERT INTO entries (work_date, start_time, end_time, minutes,
                    client_id, client_text, project_id, project_text, description,
-                   overtime, location, posted, posted_at, status, origin,
+                   overtime, comp_time, location, posted, posted_at, status, origin,
                    meeting_folder, meeting_started_at, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (work_date, start_time, end_time, minutes, client_id, client_text,
-             project_id, project_text, description, int(bool(overtime)), location,
+             project_id, project_text, description, int(bool(overtime)),
+             int(bool(comp_time)), location,
              int(bool(posted)), now if posted else None,
              status, origin, meeting_folder, meeting_started_at, now, now),
         )
@@ -271,8 +287,8 @@ def add_entry(*, work_date: str, start_time: str, end_time: str,
 # Campos que update_entry aceita; qualquer outro é erro de programação (fail fast).
 _UPDATABLE = {
     "work_date", "start_time", "end_time", "client_id", "client_text",
-    "project_id", "project_text", "description", "overtime", "location",
-    "posted", "status",
+    "project_id", "project_text", "description", "overtime", "comp_time",
+    "location", "posted", "status",
 }
 
 
@@ -295,8 +311,10 @@ def update_entry(entry_id: int, **fields) -> bool:
         merged = dict(row) | fields
         _check_date(merged["work_date"])
         fields["minutes"] = _minutes_between(merged["start_time"], merged["end_time"])
-        if "overtime" in fields:
-            fields["overtime"] = int(bool(fields["overtime"]))
+        _check_kind(merged["overtime"], merged["comp_time"])
+        for flag in ("overtime", "comp_time"):
+            if flag in fields:
+                fields[flag] = int(bool(fields[flag]))
         if "posted" in fields:
             fields["posted"] = int(bool(fields["posted"]))
             fields["posted_at"] = _now() if fields["posted"] else None

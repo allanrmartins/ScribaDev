@@ -4,7 +4,7 @@ Gera um arquivo NOVO no layout da planilha pessoal de apontamento (colunas A-M,
 uma aba por mês) — a planilha original nunca é tocada; se o nome já existe,
 sufixa _2, _3... Layout conferido contra a planilha real em 2026-07-13:
 cabeçalhos, formatos (A d-mmm, horas h:mm), fórmula D =C-B, marca de hora extra
-"hora extra" na coluna H e dropdowns (I: Base/In Loco/Remoto, J: SIM/NÃO).
+"hora extra" (ou "horas a compensar") na coluna H e dropdowns (I: Base/In Loco/Remoto, J: SIM/NÃO).
 
 Generalizações deliberadas sobre o original:
 - K (Total dia) sai só na ÚLTIMA linha de cada dia, somando o intervalo exato do
@@ -51,6 +51,7 @@ _HEADERS = ("Data", "Início", "Fim", "Total", "Cliente", "Projeto", "Descriçã
  _C_RESP, _C_LOCAL, _C_APONTADO, _C_TOTAL_DIA, _C_NAO_APONT, _C_APONTADOS) = range(1, 14)
 
 _OVERTIME_MARK = "hora extra"          # texto dominante da coluna H na planilha real
+_COMP_MARK = "horas a compensar"       # banco de horas (flag irmã, exclusiva com extra)
 _FMT_DATA = "d-mmm"
 _FMT_HORA = "h:mm"
 _FMT_DUR = "h:mm"                      # D e K, como no original (blocos/dias < 24 h)
@@ -141,6 +142,8 @@ def export_month(month: str, dest: Path | None = None) -> Path:
             ws.cell(row=row, column=_C_DESCRICAO, value=e["description"] or None)
             if e["overtime"]:
                 ws.cell(row=row, column=_C_RESP, value=_OVERTIME_MARK)
+            elif e.get("comp_time"):
+                ws.cell(row=row, column=_C_RESP, value=_COMP_MARK)
             if e["location"]:
                 ws.cell(row=row, column=_C_LOCAL, value=e["location"])
             ws.cell(row=row, column=_C_APONTADO,
@@ -193,7 +196,7 @@ class ImportReport:
     fixed_dates: int = 0       # células com mês/ano divergente da aba (aba manda)
     ignored: list[tuple[str, int, str, str]] = field(default_factory=list)
     unresolved: Counter = field(default_factory=Counter)   # grafia crua -> contagem
-    h_reaproveitada: Counter = field(default_factory=Counter)  # col H que não é hora extra
+    h_reaproveitada: Counter = field(default_factory=Counter)  # col H que não é extra/compensar
     skipped_sheets: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -213,7 +216,7 @@ class ImportReport:
             for raw, n in self.unresolved.most_common():
                 out.append(f"  {n:>4}x  {raw}")
         if self.h_reaproveitada:
-            out.append("coluna H ignorada (não é marca de hora extra): " + ", ".join(
+            out.append("coluna H ignorada (não é marca de hora extra nem a compensar): " + ", ".join(
                 f"{v!r} ({n}x)" for v, n in self.h_reaproveitada.most_common()))
         if self.ignored:
             out.append("linhas ignoradas:")
@@ -370,9 +373,12 @@ def _import_sheet(sheet: str, month: str, rows: list, report: ImportReport,
                 (sheet, line, f"fim ({end}) não é depois do início ({start})", preview))
             continue
 
-        overtime = "extra" in timesheet_db._fold(h or "")
+        # "compens" antes de "extra": "hora extra a compensar" é banco de horas
+        h_fold = timesheet_db._fold(h or "")
+        comp_time = "compens" in h_fold
+        overtime = not comp_time and "extra" in h_fold
         h_txt = _clean(h)
-        if h_txt and not overtime and h_txt != "Responsavel":
+        if h_txt and not (overtime or comp_time) and h_txt != "Responsavel":
             report.h_reaproveitada[h_txt] += 1
 
         ckey = timesheet_db._fold(cliente)
@@ -401,6 +407,6 @@ def _import_sheet(sheet: str, month: str, rows: list, report: ImportReport,
                 work_date=current_day, start_time=start, end_time=end,
                 client_id=cid, client_text="" if cid is not None else cname,
                 project_id=pid, project_text=ptext, description=desc,
-                overtime=overtime, location=_clean(loc),
+                overtime=overtime, comp_time=comp_time, location=_clean(loc),
                 posted=timesheet_db._fold(j or "") == "sim", origin="import")
         report.imported += 1

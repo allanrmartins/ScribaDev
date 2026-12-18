@@ -219,7 +219,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ta.add_argument("--client", required=True, help="cliente (nome ou alias do cadastro)")
     p_ta.add_argument("--project", default="", help="código de OS/GAP (ex.: 123456)")
     p_ta.add_argument("--desc", default="", help="descrição breve da atividade")
-    p_ta.add_argument("--extra", action="store_true", help="marca como hora extra")
+    kind = p_ta.add_mutually_exclusive_group()
+    kind.add_argument("--extra", action="store_true", help="marca como hora extra")
+    kind.add_argument("--compensar", action="store_true",
+                      help="marca como horas a compensar (banco de horas)")
     p_ts_s = ts_sub.add_parser(
         "suggest",
         help="cria/atualiza a sugestão de uma fonte externa (ex.: mod de horas do Claude Code)")
@@ -498,7 +501,8 @@ def _ts_list(args, tsdb) -> int:
         marks = " [?]" if e["status"] == "suggested" else (" [L]" if e["posted"] else "")
         client = e["client_name"] or e["client_text"] or "-"
         project = e["project_code"] or e["project_text"]
-        extra = " (extra)" if e["overtime"] else ""
+        extra = (" (extra)" if e["overtime"]
+                 else " (a compensar)" if e["comp_time"] else "")
         detail = "  ".join(x for x in (client, project, e["description"]) if x)
         print(f"  {e['start_time']}-{e['end_time']}  {_hhmm(e['minutes']):>5}  "
               f"{detail}{extra}{marks}")
@@ -523,7 +527,7 @@ def _ts_add(args, tsdb) -> int:
             work_date=work_date, start_time=args.start, end_time=args.end,
             client_id=client_id, client_text="" if client_id is not None else text,
             project_id=project_id, project_text=project_text,
-            description=args.desc, overtime=args.extra,
+            description=args.desc, overtime=args.extra, comp_time=args.compensar,
         )
     except ValueError as e:
         print(f"erro: {e}")

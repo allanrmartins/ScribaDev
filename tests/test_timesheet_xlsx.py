@@ -59,7 +59,7 @@ class TimesheetXlsxTests(unittest.TestCase):
                        client_text="Delta Peças", description="ajuste MM03", overtime=True)
         # dia 14: 1 bloco
         tsdb.add_entry(work_date="2026-07-14", start_time="08:00", end_time="12:00",
-                       client_id=cid, description="testes unitarios")
+                       client_id=cid, description="testes unitarios", comp_time=True)
         # dia 15: 3 blocos (generalização do Total dia)
         for start, end in (("08:00", "10:00"), ("10:00", "12:00"), ("14:00", "16:00")):
             tsdb.add_entry(work_date="2026-07-15", start_time=start, end_time=end,
@@ -109,6 +109,7 @@ class TimesheetXlsxTests(unittest.TestCase):
         # hora extra na H (texto real da planilha); SIM/NÃO refletindo posted
         self.assertIsNone(ws["H3"].value)
         self.assertEqual(ws["H4"].value, "hora extra")
+        self.assertEqual(ws["H5"].value, "horas a compensar")
         self.assertEqual(ws["J3"].value, "SIM")
         self.assertEqual(ws["J4"].value, "NÃO")
 
@@ -209,6 +210,32 @@ class TimesheetImportTests(unittest.TestCase):
         path = self.tmp / "Apontamento.xlsx"
         wb.save(path)
         return path
+
+    def test_import_horas_a_compensar_da_coluna_h(self):
+        """H com "compens" vira horas a compensar, e vence o "extra" do mesmo
+        texto ("hora extra a compensar" é banco de horas); não conta como H
+        reaproveitada."""
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Julho 26"
+        ws.append(self._HEAD)
+        ws.append([datetime(2026, 7, 6), time(18, 0), time(20, 0), time(2, 0),
+                   "Vetra", None, "virada de release", "Hora extra a compensar",
+                   None, "NÃO"])
+        ws.append([None, time(20, 0), time(21, 0), time(1, 0), "Vetra", None,
+                   "monitoramento", "horas a compensar", None, "NÃO"])
+        ws.append([None, time(21, 0), time(22, 0), time(1, 0), "Vetra", None,
+                   "plantao", "hora extra", None, "NÃO"])
+        path = self.tmp / "Compensar.xlsx"
+        wb.save(path)
+        report = tsx.import_workbook(path)
+        self.assertEqual(report.imported, 3)
+        self.assertFalse(report.h_reaproveitada)
+        rows = {e["start_time"]: (e["overtime"], e["comp_time"])
+                for e in tsdb.list_entries(day="2026-07-06")}
+        self.assertEqual(rows, {"18:00": (0, 1), "20:00": (0, 1), "21:00": (1, 0)})
 
     def test_import_completo(self):
         report = tsx.import_workbook(self._planilha())

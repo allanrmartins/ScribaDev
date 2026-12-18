@@ -391,6 +391,62 @@ class TimesheetWindowTests(unittest.TestCase):
         texts = [node13.child(i).text(5) for i in range(node13.childCount())]
         self.assertIn("extra", texts)
 
+    def test_coluna_extra_mostra_horas_a_compensar(self):
+        """Horas a compensar dividem a coluna "Extra" (as flags se excluem):
+        flag "compensar" destacado na grade e na fila A lançar."""
+        cid, _eid = self._seed()
+        tsdb.add_entry(work_date="2026-07-13", start_time="19:00", end_time="21:00",
+                       client_id=cid, description="virada de release", comp_time=True)
+        win = self._data_window()
+        day13 = win._tree.topLevelItem(1)
+        rows = {win._entry_items[day13.child(i)]["start_time"]: day13.child(i)
+                for i in range(day13.childCount())}
+        self.assertEqual(rows["19:00"].text(5), "compensar")
+        self.assertTrue(rows["19:00"].font(5).bold())
+        self.assertEqual(rows["08:00"].text(5), "")
+        node13 = next(win._queue_tree.topLevelItem(i) for i in
+                      range(win._queue_tree.topLevelItemCount())
+                      if "13/07" in win._queue_tree.topLevelItem(i).text(0))
+        texts = [node13.child(i).text(5) for i in range(node13.childCount())]
+        self.assertIn("compensar", texts)
+
+    def test_dialogo_extra_e_compensar_se_excluem(self):
+        """No diálogo, "hora extra" e "horas a compensar" ficam lado a lado e
+        marcar uma desmarca a outra; fields() leva comp_time ao banco."""
+        from scriba.qt.timesheet_ui import _EntryDialog
+
+        cid, _eid = self._seed()
+        tsdb.add_entry(work_date="2026-07-13", start_time="19:00", end_time="21:00",
+                       client_id=cid, description="virada de release", comp_time=True)
+        win = self._data_window()
+        entry = next(e for e in win._data["entries"] if e["start_time"] == "19:00")
+        dlg = _EntryDialog(win, entry, win._data)
+        self.assertEqual(dlg._comp.text(), "horas a compensar")
+        self.assertTrue(dlg._comp.isChecked())
+        self.assertFalse(dlg._extra.isChecked())
+        dlg._extra.setChecked(True)
+        self.assertFalse(dlg._comp.isChecked())
+        dlg._comp.setChecked(True)
+        self.assertFalse(dlg._extra.isChecked())
+        f = dlg.fields()
+        self.assertEqual((f["overtime"], f["comp_time"]), (False, True))
+        dlg.close()
+
+    def test_agrupar_extra_vence_compensar(self):
+        """Agrupar: a compensar se qualquer um for, mas extra vence (exclusivas)."""
+        from scriba.qt.timesheet_ui import _merge_entries
+
+        base = {"work_date": "2026-07-20", "end_time": "", "description": "",
+                "client_name": None, "client_text": "", "project_code": None,
+                "project_text": "", "location": ""}
+        a = dict(base, start_time="18:00", end_time="19:00", overtime=0, comp_time=1)
+        b = dict(base, start_time="19:00", end_time="20:00", overtime=0, comp_time=0)
+        c = dict(base, start_time="20:00", end_time="21:00", overtime=1, comp_time=0)
+        m = _merge_entries([a, b])
+        self.assertEqual((m["overtime"], m["comp_time"]), (0, 1))
+        m = _merge_entries([a, b, c])
+        self.assertEqual((m["overtime"], m["comp_time"]), (1, 0))
+
     def test_agrupar_sugestoes_num_apontamento(self):
         """Agrupar: N sugestões fragmentadas do dia viram UM apontamento -
         horário min→max, descrições concatenadas (dedupe), extra se qualquer
