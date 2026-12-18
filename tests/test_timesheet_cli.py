@@ -16,7 +16,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -68,6 +68,8 @@ class TimesheetCliTests(unittest.TestCase):
             argv += ["--desc", base["desc"]]
         if base.get("extra"):
             argv += ["--extra"]
+        if base.get("compensar"):
+            argv += ["--compensar"]
         return self._run(*argv)
 
     # -- dormência (#126) ------------------------------------------------------
@@ -95,6 +97,16 @@ class TimesheetCliTests(unittest.TestCase):
         self.assertIn("aplicacao de notas (extra)", out)
         self.assertIn("total 5:00", out)
         self.assertIn("a lançar 5:00", out)
+
+    def test_add_compensar(self):
+        self._enable()
+        rc, _out = self._add(desc="virada de release", compensar=True)
+        self.assertEqual(rc, 0)
+        rc, out = self._run("timesheet", "list", "--month", "2026-07")
+        self.assertIn("virada de release (a compensar)", out)
+        # extra e compensar juntos: o argparse recusa (exclusivos)
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            self._add(start="14:00", end="15:00", extra=True, compensar=True)
 
     # -- suggest (fonte externa: mod de horas do Claude Code) --------------------
     def _suggest(self, *extra, key="claude:Simpar/FM:2026-07-13:0800"):

@@ -226,7 +226,7 @@ Para quem precisa lançar horas num sistema da empresa: o módulo de **Apontamen
 </p>
 
 - **Sugestões pós-call**: a reunião termina e a sugestão aparece na fila para aceitar, **editar e aceitar** ou **agrupar** (várias calls fragmentadas viram um apontamento só);
-- **Lançamento manual pré-preenchido** pelo seu histórico (cliente → projeto → descrição), com **hora extra** em coluna própria e horário fracionado (manhã/tarde no mesmo diálogo);
+- **Lançamento manual pré-preenchido** pelo seu histórico (cliente → projeto → descrição), com **hora extra** ou **horas a compensar** (banco de horas) em coluna própria e horário fracionado (manhã/tarde no mesmo diálogo);
 - **Clientes com aliases acento-insensíveis** ("Aurora", "aurora" e "Áurora" caem no mesmo cadastro) e cadastro completo (renomear, mesclar, desativar);
 - **Checkbox "Lançado"** por linha ou por dia inteiro (a linha lançada fica esmaecida — as pendentes saltam aos olhos);
 - **Exportação Excel** no layout clássico de planilha de apontamento e **importação do histórico** (`scribadev timesheet import planilha.xlsx`, com `--dry-run`);

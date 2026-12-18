@@ -308,11 +308,51 @@ class TimesheetDbTests(unittest.TestCase):
             c.execute("""INSERT INTO entries (work_date, start_time, end_time,
                              minutes, client_text, created_at, updated_at)
                          VALUES ('2026-07-01', '08:00', '09:00', 60, 'Vetra', 'x', 'x')""")
-        rows = tsdb.list_entries(day="2026-07-01")  # connect() migra v2 -> v3
+        rows = tsdb.list_entries(day="2026-07-01")  # connect() migra v2 -> atual
         self.assertEqual(len(rows), 1)
         self.assertIsNone(rows[0]["source_key"])
         with sqlite3.connect(str(tsdb.DB_PATH)) as c:
-            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0],
+                             tsdb.SCHEMA_VERSION)
+
+    def test_migracao_v3_para_v4_preserva(self):
+        """Banco v3 ganha comp_time (horas a compensar) zerado sem perder linha
+        nem a marca de hora extra."""
+        with sqlite3.connect(str(tsdb.DB_PATH)) as c:
+            c.row_factory = sqlite3.Row
+            for ddl in tsdb._DDL_V1:
+                c.execute(ddl)
+            tsdb._migrate_v2(c)
+            for ddl in tsdb._DDL_V3:
+                c.execute(ddl)
+            c.execute("PRAGMA user_version = 3")
+            c.execute("""INSERT INTO entries (work_date, start_time, end_time,
+                             minutes, client_text, overtime, created_at, updated_at)
+                         VALUES ('2026-07-01', '18:00', '20:00', 120, 'Vetra', 1,
+                                 'x', 'x')""")
+        rows = tsdb.list_entries(day="2026-07-01")  # connect() migra v3 -> v4
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["overtime"], rows[0]["comp_time"]), (1, 0))
+        with sqlite3.connect(str(tsdb.DB_PATH)) as c:
+            self.assertEqual(c.execute("PRAGMA user_version").fetchone()[0], 4)
+
+    def test_horas_a_compensar_exclusiva_com_extra(self):
+        """comp_time grava e alterna como o overtime, mas as duas se excluem:
+        um apontamento é hora extra OU a compensar."""
+        eid = tsdb.add_entry(work_date="2026-07-01", start_time="19:00",
+                             end_time="21:00", client_text="Vetra", comp_time=True)
+        row = tsdb.list_entries(day="2026-07-01")[0]
+        self.assertEqual((row["overtime"], row["comp_time"]), (0, 1))
+        with self.assertRaises(ValueError):
+            tsdb.add_entry(work_date="2026-07-02", start_time="19:00",
+                           end_time="21:00", client_text="Vetra",
+                           overtime=True, comp_time=True)
+        with self.assertRaises(ValueError):   # liga extra sem desligar compensar
+            tsdb.update_entry(eid, overtime=True)
+        self.assertTrue(tsdb.update_entry(eid, overtime=True, comp_time=False))
+        row = tsdb.list_entries(day="2026-07-01")[0]
+        self.assertEqual((row["overtime"], row["comp_time"]), (1, 0))
+        self.assertEqual(tsdb.list_entries(day="2026-07-02"), [])
 
     def test_upsert_source_ciclo_completo(self):
         result, sid = self._source()
