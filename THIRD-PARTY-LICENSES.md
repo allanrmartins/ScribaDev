@@ -5,7 +5,19 @@ Este arquivo lista as dependências redistribuídas ou baixadas pelo app e suas 
 Baseado na [auditoria de 2026-06-14](docs/auditoria-licencas-deps.md), atualizado após o corte para Qt e o port macOS (PR #137, que removeu o pystray/Pillow do runtime).
 Levantamento técnico, não parecer jurídico.
 
-## Runtime (todas as plataformas)
+## Distribuição nativa C++20
+
+O pacote nativo usa Qt 6.11.3 (Core, Widgets, GUI, SVG e Network) por vínculo dinâmico. O código-fonte do Qt está no [arquivo oficial do projeto](https://download.qt.io/archive/qt/6.11/6.11.3/submodules/). As bibliotecas são distribuídas separadamente do executável. O [texto da LGPLv3](https://www.gnu.org/licenses/lgpl-3.0.html) está disponível na GNU.
+
+O pacote inclui os avisos de licença do whisper.cpp e ggml em `whisper.LICENSE`, dos modelos Whisper em `models/whisper-model-LICENSE.txt`, do toml++ em `toml.LICENSE` e dos ícones Fluent em `qt/icons/LICENSE`. SQLite vem do sistema operacional. No Windows, o pacote inclui as bibliotecas redistribuíveis do Visual C++.
+
+- Silero VAD 5.1.2 acompanha `models/silero.LICENSE`. A leitura, a gravação e o corte de áudio usam dr_flac, libFLAC 1.5.0 (BSD-3), libogg, libopus e libopusfile, com os avisos em `archive-audio.LICENSE`.
+- A instalação com diarização inclui sherpa-onnx, ONNX Runtime, Pyannote Segmentation 3.0 e WeSpeaker ResNet34 LM. Veja as atribuições e licenças em `models/diarization/`.
+- A edição CUDA inclui as bibliotecas cudart, cuBLAS e cuBLASLt. Os termos da NVIDIA acompanham os binários em `cuda/NVIDIA-LICENSE.txt`. O driver é fornecido pelo sistema de destino.
+
+Os itens da seção seguinte descrevem a distribuição Python.
+
+## Runtime Python (todas as plataformas)
 
 | Componente | Licença | Observação |
 |---|---|---|
