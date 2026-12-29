@@ -41,7 +41,12 @@ NOVIDADES: list[dict] = [
             {"texto": "A aba Transcrição mostra só as opções do motor escolhido, logo abaixo "
                       "dele", "so": TODOS},
         ],
-        "correcoes": [],
+        "correcoes": [
+            {"texto": "Quem instala pelo código-fonte também escolhe o modelo de transcrição no "
+                      "primeiro uso: a instalação não baixa mais o large-v3-turbo sozinha", "so": TODOS},
+            {"texto": "O download do modelo traz a versão que o Mac usa de verdade (Metal), e os "
+                      "modelos base, small e large-v3 deixam de cair na CPU", "so": (MAC,)},
+        ],
     },
     {
         "versao": "1.4.28",

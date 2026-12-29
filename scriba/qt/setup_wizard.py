@@ -79,9 +79,28 @@ def mark_done() -> None:
 
 
 def should_run() -> bool:
-    """Gate do 1º uso: instalação congelada que ainda não completou o wizard.
-    Instalação git/venv (dev e contribuidores, já configurada) nunca o vê."""
-    return updates.is_frozen_install() and not is_done()
+    """Gate do 1º uso: quem ainda não completou o wizard. Via código-fonte ele também
+    abre (o setup não baixa modelo nenhum: a escolha é aqui), menos para quem já usava
+    o app antes disso, que não tem o flag do wizard e já está configurado."""
+    if is_done():
+        return False
+    return updates.is_frozen_install() or not _ja_usava()
+
+
+def _ja_usava() -> bool:
+    """Instalação via código-fonte com uso anterior: o assistente de perfil já foi
+    oferecido (só acontece DEPOIS deste wizard) ou já existe alguma gravação. Na
+    dúvida, sim: reabrir o wizard poderia trocar o modelo de quem já escolheu."""
+    from .. import promptgen
+
+    if promptgen.wizard_done() or promptgen.profile_offered():
+        return True
+    try:
+        rec = config_mod.load().output.resolved_recordings_dir()
+        return next(rec.rglob("meta.json"), None) is not None
+    except Exception:
+        log.exception("não consegui conferir gravações anteriores")
+        return True
 
 
 class SetupWizardWindow(QWidget):

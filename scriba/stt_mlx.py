@@ -34,6 +34,20 @@ from .transcriber import Segment, Transcriber, vad_enabled, vad_parameters
 log = logging.getLogger("scriba.stt_mlx")
 
 
+# modelos cujo repo no mlx-community só existe com o sufixo "-mlx" (sem ele o HF
+# devolve 401 e a transcrição caía calada para a CPU). Os demais usam o nome puro.
+_SUFIXO_MLX = ("base", "small", "large-v3")
+
+
+def repo_do_modelo(model: str) -> str:
+    """Nome de modelo do faster-whisper -> repo MLX. É a ÚNICA regra: a transcrição
+    e o download (`components`) usam a mesma, para baixar o que vai ser usado."""
+    name = (model or "large-v3-turbo").strip()
+    if "/" in name:  # repo HF explícito
+        return name
+    return f"mlx-community/whisper-{name}" + ("-mlx" if name in _SUFIXO_MLX else "")
+
+
 def mlx_disponivel() -> bool:
     """mlx_whisper instalado neste ambiente? (a fábrica usa p/ decidir sem importar)"""
     import importlib.util
@@ -53,10 +67,7 @@ class MlxWhisperProvider:
         self._fallback: Transcriber | None = None  # faster-whisper CPU, criado só se precisar
 
     def _repo(self) -> str:
-        name = (self.cfg.model or "large-v3-turbo").strip()
-        if "/" in name:  # repo HF explícito
-            return name
-        return f"mlx-community/whisper-{name}"
+        return repo_do_modelo(self.cfg.model)
 
     def ensure_loaded(self) -> str:
         """Confirma o mlx_whisper importável e devolve o device. O download/carga do

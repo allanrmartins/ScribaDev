@@ -117,6 +117,43 @@ class RunTests(unittest.TestCase):
         self.assertEqual(ie.call_args[0][0], components.CUDA_PKGS)
 
 
+class ModeloDaMaquinaTests(unittest.TestCase):
+    """O download traz o modelo que a transcrição desta máquina usa (MLX x faster-whisper)."""
+
+    def _motor(self, nome):
+        p = mock.patch("scriba.transcription.effective_engine", return_value=nome)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_apple_silicon_baixa_o_repo_mlx(self):
+        self._motor("mlx")
+        hub = mock.MagicMock()
+        fw = mock.MagicMock()
+        with mock.patch.dict(sys.modules, {"huggingface_hub": hub, "faster_whisper": fw}):
+            ok, _ = components._download_model("small", lambda _l: None)
+        self.assertTrue(ok)
+        hub.snapshot_download.assert_called_once_with(repo_id="mlx-community/whisper-small-mlx")
+        fw.WhisperModel.assert_not_called()
+        self.assertEqual(components.model_cache_dir("small").name,
+                         "models--mlx-community--whisper-small-mlx")
+
+    def test_demais_maquinas_baixam_o_faster_whisper(self):
+        self._motor("faster-whisper")
+        fw = mock.MagicMock()
+        with mock.patch.dict(sys.modules, {"faster_whisper": fw}):
+            ok, _ = components._download_model("small", lambda _l: None)
+        self.assertTrue(ok)
+        self.assertEqual(fw.WhisperModel.call_args[0][0], "small")
+
+    def test_model_cached_olha_so_o_repo_usado(self):
+        with tempfile.TemporaryDirectory() as d:
+            pasta = Path(d) / "models--x"
+            with mock.patch.object(components, "model_cache_dir", return_value=pasta):
+                self.assertFalse(components.model_cached("small"))
+                (pasta / "snapshots" / "abc").mkdir(parents=True)
+                self.assertTrue(components.model_cached("small"))
+
+
 class CliComponentsTests(unittest.TestCase):
     """`scribadev components` (#164): retry dos downloads por terminal, sem GUI."""
 

@@ -111,7 +111,7 @@ Na primeira abertura, o **wizard de primeiro uso** analisa sua máquina (GPU, me
 
 ### Opção B — via código-fonte (para contribuir)
 
-O `setup.ps1` faz tudo: cria um ambiente Python isolado em `%LOCALAPPDATA%\ScribaDev\venv`, instala as dependências (com suporte CUDA se houver GPU NVIDIA, ~1,3 GB), baixa o modelo Whisper (~1,6 GB na primeira vez), coloca o comando `scribadev` no PATH e termina rodando o `scribadev doctor`.
+O `setup.ps1` faz tudo: cria um ambiente Python isolado em `%LOCALAPPDATA%\ScribaDev\venv`, instala as dependências (com suporte CUDA se houver GPU NVIDIA, ~1,3 GB), coloca o comando `scribadev` no PATH e termina rodando o `scribadev doctor`. Nenhum modelo de transcrição é baixado nessa etapa: na primeira abertura do app, o mesmo wizard da Opção A analisa a máquina e você escolhe qual baixar.
 
 ```powershell
 git clone https://github.com/allanrmartins/ScribaDev.git
@@ -123,7 +123,7 @@ No macOS, o equivalente é `./setup.sh`. Veja o [CONTRIBUTING.md](CONTRIBUTING.m
 
 **Sem git (ZIP):** no GitHub, clique em **Code → Download ZIP**, extraia, abra um PowerShell na pasta extraída e rode `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
 
-> 💡 A **diarização** (separar as falas em *Participante 1/2/3*) é **opcional**. No instalador, o wizard cuida dela; na instalação via código-fonte, siga [Separar participantes por voz](#separar-participantes-por-voz-opcional) se ela aparecer como `dependências ausentes` no painel **Serviços**.
+> 💡 A **diarização** (separar as falas em *Participante 1/2/3*) é **opcional**. O wizard de primeiro uso cuida dela; se você pulou, siga [Separar participantes por voz](#separar-participantes-por-voz-opcional) se ela aparecer como `dependências ausentes` no painel **Serviços**.
 
 ### Onde ficam os arquivos
 
@@ -343,7 +343,7 @@ Com a **diarização** ativa, as falas dos outros participantes saem como **Part
 3. **Gere um token de acesso** em [hf.co/settings/tokens](https://huggingface.co/settings/tokens): clique em **"Create new token"**, escolha o tipo **Read** (basta), dê um nome (ex.: `scriba`) e clique em **"Create token"**. Copie o valor — ele começa com `hf_` e **só aparece uma vez**;
 4. Na aba **Gravação**: ligue "Separar participantes por voz" e cole o token. O modelo baixa uma vez e o resto é offline.
 
-> 💡 Na instalação pelo **instalador** (setup.exe/DMG), o **wizard de primeiro uso** guia esses passos — inclusive o download do torch/pyannote — sem precisar de PowerShell.
+> 💡 O **wizard de primeiro uso** guia esses passos — inclusive o download do torch/pyannote — sem precisar de PowerShell.
 
 ## ScribaDev no macOS
 
