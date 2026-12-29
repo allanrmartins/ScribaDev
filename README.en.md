@@ -1,5 +1,7 @@
 # ScribaDev
 
+> **Experimental native desktop** · [Build with C++20 and Qt 6](docs/desktop-nativo.md) for Windows and macOS with local Whisper and hardware-based model recommendations. See [validation and limitations](docs/resultado-cpp9.md). Use a test account because both applications share the same profile and retention settings.
+
 > 🎙️ Automatic recording, transcription and minutes for your meetings — Teams, Zoom, Google Meet and browser friends — 100% local and private.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
