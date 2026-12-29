@@ -1,0 +1,57 @@
+name: Desktop C++ e Qt
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'feat/desktop-nativo-*']
+    paths:
+      - 'native/**'
+      - 'tools/**'
+      - '.github/workflows/native.yml'
+      - 'installer/**/*native*'
+      - 'scriba/assets/**'
+      - 'scriba/qt/icons/**'
+      - 'tests/fixtures/**'
+  pull_request:
+    paths:
+      - 'native/**'
+      - 'tools/**'
+      - '.github/workflows/native.yml'
+      - 'installer/**/*native*'
+      - 'scriba/assets/**'
+      - 'scriba/qt/icons/**'
+      - 'tests/fixtures/**'
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -P tools/qt-sdk.cmake
+      - name: Preparar modelo exclusivo dos testes de inferência
+        run: cmake -DSCRIBA_SPEECH_TESTS=ON -P tools/speech_model.cmake
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/native-windows.ps1
+      - if: runner.os == 'macOS'
+        run: bash tools/native-macos.sh
+      - if: runner.os == 'macOS'
+        name: Verificar o aplicativo macOS distribuído
+        run: |
+          cli=dist/native-macos/ScribaDev-Nativo.app/Contents/MacOS/scribadev
+          export HOME="$(mktemp -d)"
+          "$cli" components --voices
+          "$cli" doctor
+          cmake -Dcli="$PWD/$cli" -Ddiarization=ON -P tools/native-flow.cmake
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScribaDev-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            dist/cpp9
+            installer/macos/out/*.dmg
