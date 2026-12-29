@@ -1,0 +1,20 @@
+ScribaDev • Diarização local
+
+Sherpa-ONNX v1.13.8 (k2-fsa) — Apache License 2.0
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8
+Microsoft ONNX Runtime — MIT
+https://github.com/microsoft/onnxruntime
+
+Pyannote segmentation 3.0 — MIT, Copyright (c) 2022 CNRS
+https://huggingface.co/pyannote/segmentation-3.0
+Conversão ONNX distribuída pelo projeto sherpa-onnx
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models
+
+WeSpeaker, VoxCeleb ResNet34 LM, projeto WeSpeaker
+https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Conversão ONNX distribuída pelo projeto sherpa-onnx
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models
+
+O ScribaDev redistribui os dois arquivos ONNX sem alterar seus pesos.
