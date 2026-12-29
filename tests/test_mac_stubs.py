@@ -360,6 +360,10 @@ class TestMakeTranscriberMlx(unittest.TestCase):
 
         self.assertEqual(MlxWhisperProvider(mock.Mock(model="large-v3-turbo"))._repo(),
                          "mlx-community/whisper-large-v3-turbo")
+        # estes só existem no HF com o sufixo (sem ele: 401 e queda calada p/ a CPU)
+        for m in ("base", "small", "large-v3"):
+            self.assertEqual(MlxWhisperProvider(mock.Mock(model=m))._repo(),
+                             f"mlx-community/whisper-{m}-mlx")
         self.assertEqual(MlxWhisperProvider(mock.Mock(model="org/custom-repo"))._repo(),
                          "org/custom-repo")
 

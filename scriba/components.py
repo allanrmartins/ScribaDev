@@ -101,6 +101,27 @@ def dir_mb(path) -> float:
         return 0.0
 
 
+def _mlx_repo(model: str) -> str | None:
+    """Repo MLX do modelo quando o Whisper local DESTA máquina roda em Metal; None =
+    faster-whisper. São downloads diferentes: baixar o errado gasta ~1,6 GB e a
+    primeira transcrição baixa o certo de novo."""
+    from .config import Whisper
+    from .stt_mlx import repo_do_modelo
+    from .transcription import effective_engine
+
+    if effective_engine(Whisper(model=model, engine="local")) != "mlx":
+        return None
+    return repo_do_modelo(model)
+
+
+def model_cached(model: str) -> bool:
+    """O modelo que esta máquina usa já está no cache?"""
+    try:
+        return any((model_cache_dir(model) / "snapshots").iterdir())
+    except OSError:
+        return False
+
+
 def model_cache_dir(model: str):
     """Pasta do cache HF onde o modelo vai cair (existente ou futura). NUNCA levanta:
     a pasta é só a régua do % real (dir_mb) — errar a régua não pode matar o download
@@ -112,6 +133,9 @@ def model_cache_dir(model: str):
     except Exception:
         hub = Path.home() / ".cache" / "huggingface" / "hub"
     try:
+        mlx = _mlx_repo(model)
+        if mlx:
+            return hub / ("models--" + mlx.replace("/", "--"))
         from faster_whisper.utils import _MODELS
 
         repo = _MODELS.get(model, f"Systran/faster-whisper-{model}")
@@ -123,6 +147,13 @@ def model_cache_dir(model: str):
 def _download_model(model: str, progress) -> tuple[bool, str]:
     """Baixa/cacheia o modelo Whisper. Devolve (ok, nota-de-erro-ou-'')."""
     try:
+        mlx = _mlx_repo(model)
+        if mlx:
+            from huggingface_hub import snapshot_download
+
+            snapshot_download(repo_id=mlx)   # o mesmo que o mlx_whisper faz ao carregar
+            progress(f"modelo {model} pronto.")
+            return True, ""
         from faster_whisper import WhisperModel
 
         WhisperModel(model, device="cpu", compute_type="int8")  # baixa/cacheia

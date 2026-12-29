@@ -159,7 +159,7 @@ class SetupWizardTests(unittest.TestCase):
         self.assertFalse(self.swz.is_done())
         w._finish()
         self.assertTrue(self.swz.is_done())
-        # gate: só congelado E não-concluído
+        # gate: congelado e não-concluído
         sys.frozen = True
         try:
             self.assertFalse(self.swz.should_run())      # done
@@ -167,7 +167,35 @@ class SetupWizardTests(unittest.TestCase):
             self.assertTrue(self.swz.should_run())       # congelado sem wizard
         finally:
             del sys.frozen
-        self.assertFalse(self.swz.should_run())          # fonte: nunca
+
+    def _fonte(self, rec):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        cfg = SimpleNamespace(output=SimpleNamespace(resolved_recordings_dir=lambda: rec))
+        p = mock.patch.object(self.swz.config_mod, "load", lambda: cfg)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_codigo_fonte_novo_ve_o_wizard_ate_concluir(self):
+        self._fonte(self.tmp / "gravacoes")           # pasta nem existe ainda
+        self.assertTrue(self.swz.should_run())
+        util.update_state(novidades_vistas="1.4.29")  # fechou sem concluir: volta no próximo boot
+        self.assertTrue(self.swz.should_run())
+        self.swz.mark_done()
+        self.assertFalse(self.swz.should_run())
+
+    def test_codigo_fonte_ja_em_uso_nao_ve_o_wizard(self):
+        rec = self.tmp / "gravacoes"
+        self._fonte(rec)
+        for flag in ("profile_offered", "wizard_done"):
+            util.STATE_PATH.unlink(missing_ok=True)
+            util.update_state(**{flag: True})
+            self.assertFalse(self.swz.should_run(), flag)
+        util.STATE_PATH.unlink()
+        (rec / "2026" / "x").mkdir(parents=True)
+        (rec / "2026" / "x" / "meta.json").write_text("{}", encoding="utf-8")
+        self.assertFalse(self.swz.should_run())
 
     def _reload_cfg(self):
         from scriba import config as config_mod

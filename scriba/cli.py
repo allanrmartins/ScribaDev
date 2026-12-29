@@ -1337,13 +1337,14 @@ def cmd_doctor(args) -> int:
     # Cache do modelo Whisper
     try:
         model = cfg.whisper.model if cfg else "large-v3-turbo"
-        hub = Path.home() / ".cache" / "huggingface" / "hub"
-        cached = bool(list(hub.glob(f"models--*{model}*"))) if hub.exists() else False
-        if cached:
+        from . import components
+
+        if components.model_cached(model):
             _print(_OK, "Modelo Whisper", f"{model} (em cache)")
         else:
-            setup_script = "setup.ps1" if sys.platform == "win32" else "setup.sh"
-            _print(_WARN, "Modelo Whisper", f"{model} ainda não baixado — baixa (~1,6 GB) na primeira transcrição ou no {setup_script}")
+            _print(_WARN, "Modelo Whisper", f"{model} ainda não baixado - escolha o modelo no wizard da "
+                                            "primeira abertura ou em Configurações; sem isso, ele baixa "
+                                            "na primeira transcrição")
     except Exception as e:
         _print(_WARN, "Modelo Whisper", str(e))
 
