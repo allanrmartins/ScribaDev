@@ -21,6 +21,8 @@ Version **1.4.28-native.3** uses native SHA-256 APIs and reuses the verified Tin
 
 > **Use a separate test account.** The original and native apps share settings and recordings. Review retention, audio archiving and cloud settings before opening real recordings. Obtain the required consent before recording.
 
+In [v1.5](docs/desktop-nativo.md#novidades-da-v15), use `scribadev live --desde 10m` to read the live preview. Timesheets now support compensatory time and migrate the database to schema 4. **Back up before upgrading** because earlier versions cannot open the migrated database.
+
 ## Source code
 
-This repository contains the native [C++ implementation](native/). The [CMake project](native/CMakeLists.txt) builds the desktop app and CLI. For comparison, the previous implementation is available in the [Git history](https://github.com/allanrmartins/ScribaDev/tree/a1b684ea1d4d2c7ddfa2d4a972c9a60eacd9237a).
+This repository contains the native [C++ implementation](native/). The [CMake project](native/CMakeLists.txt) builds the desktop app and CLI. For comparison, the previous implementation is available in the [Git history](https://github.com/allanrmartins/ScribaDev/tree/df33a1ebef440734c222ef876f7b842b10dd5bf3).

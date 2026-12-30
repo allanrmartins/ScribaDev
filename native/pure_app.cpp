@@ -32,6 +32,7 @@
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <cstdio>
+#include <cmath>
 #include <optional>
 
 namespace scriba::pure {
@@ -334,6 +335,8 @@ class Desktop final:public QObject {
     bool recordingStarted=false,isTestRecording=false,autostart=false,autoSession=false, scanning=false, testing=false;
     QString latest;
     bool checkingUpdates=false;
+    bool followLive=true,liveScrolling=false;
+    int livePosition=0;
     QThreadPool jobs;
     QSet<QString> queued;
     int revision=0;
@@ -628,9 +631,24 @@ class Desktop final:public QObject {
             if(html.isEmpty())html=recorder.liveError().toHtmlEscaped();
             if(view->property("previous").toString()!=html){
                 auto bar=view->verticalScrollBar();
-                auto bottom=bar->value()>=bar->maximum()-5;auto y=bar->value();
-                view->setProperty("previous",html);view->setHtml(html);
-                bar->setValue(bottom?bar->maximum():y);
+                // Layout can finish after setHtml(), even while the window is hidden.
+                auto apply=[this,bar]{
+                    QScopedValueRollback<bool> guard(liveScrolling,true);
+                    bar->setValue(followLive?bar->maximum():qMin(livePosition,bar->maximum()));
+                };
+                if(!view->property("previous").isValid()){
+                    connect(bar,&QScrollBar::rangeChanged,view,apply);
+                    connect(bar,&QScrollBar::valueChanged,view,[this,bar](int value){
+                        if(liveScrolling)return;
+                        followLive=value>=bar->maximum()-4;
+                        livePosition=value;
+                    });
+                }
+                QScopedValueRollback<bool> guard(liveScrolling,true);
+                view->setProperty("previous",html);
+                view->setHtml(html);
+                apply();
+                QTimer::singleShot(0,view,apply);
             }
         }
         tray.setIcon(trayIconFor(true,seconds%2));
@@ -663,6 +681,7 @@ class Desktop final:public QObject {
         guard([&]{
             current=profile.newFolder();
             recorder.start(current,profile.mic,profile.loopback);
+            followLive=true;livePosition=0;
             recordingStarted=true;isTestRecording=isTest;
             overlay.speakers=qBound(1,profile.state()["last_num_speakers"].toInt(1),999);overlay.committed=false;
             clock.restart();autoSession=automatic;
@@ -1014,6 +1033,7 @@ static int out(const QString& message,int code=0) {
     std::fwrite(bytes.data(),1,bytes.size(),code?stderr:stdout);
     return code;
 }
+#include "live_cli.hpp"
 static int dispatch(QStringList args) {
     auto cmd=args.value(0);
     bool test=cmd=="--verify-ui"||cmd=="--smoke-test"||cmd=="--check-runtime"||(cmd=="doctor"&&args.contains("--ui"));
@@ -1038,7 +1058,8 @@ static int dispatch(QStringList args) {
         }
         return out("ScribaDev v"+release+" · C++20 · Qt "+qVersion()+" · UI OK");
     }
-    if(cmd=="--help"||cmd=="-h")return out("scribadev [run | setup | wizard | split PASTA TEMPO | purge [--dry-run] | settings | notes | timesheet | devices | detect | doctor [--ui] | record SEGUNDOS | transcribe PASTA | summarize PASTA | process PASTA | search | show PASTA | reindex | autostart | shortcut | components [--model tinyasr [--check | --from PASTA]] | --version]");
+    if(cmd=="live")return liveCommand(p,args);
+    if(cmd=="--help"||cmd=="-h")return out("scribadev [run | setup | wizard | split PASTA TEMPO | purge [--dry-run] | settings | notes | timesheet | devices | detect | doctor [--ui] | record SEGUNDOS | live [--desde 10m] [--pasta PASTA] [--json] | transcribe PASTA | summarize PASTA | process PASTA | search | show PASTA | reindex | autostart | shortcut | components [--model tinyasr [--check | --from PASTA]] | --version]");
     if(cmd=="doctor"){
         if(args.contains("--export"))return out(exportDiagnosticZip(p.dir,p.recordings,args.value(args.indexOf("--export")+1)));
         const bool cloud=p.speech.engine=="cloud";

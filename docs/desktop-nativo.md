@@ -41,7 +41,7 @@ O [workflow do plugin](../.github/workflows/tinyasr.yml) compila o código Rust 
 
 O aplicativo usa C++20, Qt 6 e whisper.cpp. O projeto CMake começa em `native/CMakeLists.txt`. Os scripts de compilação baixam os componentes ausentes e conferem os hashes dos modelos.
 
-O compilador, o empacotamento, os testes CTest e a aplicação instalada dispensam Python, Cython, PySide6 e PyInstaller. O desktop e a CLI ficam em `native/`. Os links de download da v1.5 levam à distribuição nativa do fork de testes. A [última revisão antes da migração](https://github.com/allanrmartins/ScribaDev/tree/a1b684ea1d4d2c7ddfa2d4a972c9a60eacd9237a) está no histórico do Git.
+O compilador, o empacotamento, os testes CTest e a aplicação instalada dispensam Python, Cython, PySide6 e PyInstaller. O desktop e a CLI ficam em `native/`. Os links de download da v1.5 levam à distribuição nativa do fork de testes. A [última revisão antes da migração](https://github.com/allanrmartins/ScribaDev/tree/df33a1ebef440734c222ef876f7b842b10dd5bf3) está no histórico do Git.
 
 Esta versão é experimental. A variante nativa usa outro nome para o aplicativo no macOS, outra pasta de instalação no Windows e atalhos de inicialização separados. Os dados continuam compartilhados. Antes de substituir a versão anterior, consulte o [relatório de validação](resultado-cpp9.md). Para experimentar o aplicativo em uma máquina com uma instalação existente, use uma conta de teste. O desktop reconhece os dados e configurações do usuário atual e grava nesse perfil. Não mantenha as duas versões gravando simultaneamente.
 
@@ -84,6 +84,13 @@ bash installer/macos/build-native.sh
 O script prepara o SDK, gera o bundle, usa macdeployqt, aplica assinatura local ad hoc, verifica o pacote e chama hdiutil. A distribuição pública ainda depende de assinatura com identidade de desenvolvedor e validação no Mac de destino. O Info.plist inclui as descrições de acesso ao microfone e ao áudio do sistema. A captura de tela depende das permissões do macOS.
 
 O Metal é habilitado por padrão, com os shaders incorporados à biblioteca. Use `SCRIBA_METAL=OFF` para uma compilação em CPU ou `BUNDLE_TURBO=ON` para incluir o modelo completo. O script testa a inferência com Metal quando o diagnóstico o detecta e o modelo de teste foi preparado conforme a seção de testes. Para exigir essa verificação, prepare primeiro o modelo de teste e use `REQUIRE_METAL=ON bash installer/macos/build-native.sh`. Para repetir o teste isolado, execute `build/metal8/check-speech tests/fixtures/reuniao_exemplo "$PWD/build/speech/ggml-tiny.bin" metal`. Esse comando falha se a inferência voltar à CPU.
+
+## Novidades da v1.5
+
+- `scribadev live --desde 10m --json` consulta a reunião em andamento. Use `--pasta PASTA` para ler os arquivos de prévia de outra reunião. A janela aceita segundos, minutos ou horas. Sem unidade, o valor indica minutos. O comando lê as trilhas de microfone e áudio do sistema geradas por **Transcrever ao vivo**. Os códigos de saída são 0 para consulta concluída, 1 para nenhuma reunião em andamento, 2 para parâmetros inválidos e 3 para prévia indisponível.
+- O painel de transcrição acompanha as novas falas. Role para cima para reler um trecho e volte ao fim para retomar o acompanhamento.
+- Em **Apontamentos**, escolha **hora extra** ou **horas a compensar**. A CLI aceita `timesheet add --extra` ou `timesheet add --compensar`. A coluna H do XLSX preserva a categoria. No agrupamento, hora extra tem prioridade.
+- **Antes de atualizar**, salve uma cópia do perfil com o aplicativo fechado. Ao abrir os apontamentos, o banco migra para o esquema 4. As versões que só aceitam o esquema 3 não conseguem reabrir o banco migrado. Para retornar a uma delas, use a cópia anterior.
 
 ## Uso e diagnóstico
 

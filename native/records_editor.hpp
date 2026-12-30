@@ -9,9 +9,10 @@ struct TimeBlock {
 };
 struct EntryDraft {
     QString date,client,project,description,location;
-    bool overtime=false;
+    bool overtime=false,compTime=false;
     QList<TimeBlock> blocks;
     void validate() const {
+        if(overtime&&compTime) throw std::invalid_argument("Escolha hora extra ou horas a compensar.");
         if(!QDate::fromString(date,Qt::ISODate).isValid()) throw std::invalid_argument("Data inválida.");
         if(blocks.isEmpty()) throw std::invalid_argument("Informe o horário.");
         auto sorted=blocks;
@@ -48,15 +49,15 @@ struct EntryDraft {
             for(int i=0;i<blocks.size();++i) {
                 auto block=blocks.at(i);
                 QVariantList args{date,block.start,block.end,block.minutes(),cid,QString{},pid,
-                    pid.isValid()?QString{}:normalizedProject(project),description.simplified(),overtime,location,updated};
+                    pid.isValid()?QString{}:normalizedProject(project),description.simplified(),overtime,compTime,location,updated};
                 if(i==0&&primary["id"].isValid()) {
                     db.run("UPDATE entries SET work_date=?,start_time=?,end_time=?,minutes=?,client_id=?,client_text=?,project_id=?,"
-                           "project_text=?,description=?,overtime=?,location=?,updated_at=?,status='confirmed' "
+                           "project_text=?,description=?,overtime=?,comp_time=?,location=?,updated_at=?,status='confirmed' "
                            "WHERE id=? AND updated_at=? AND status<>'discarded'",args<<primary["id"]<<primary["updated_at"]);
                     if(sqlite3_changes(db.handle.get())!=1) throw std::runtime_error("Apontamento alterado. Atualize a grade e tente novamente.");
                 } else {
                     db.run("INSERT INTO entries(work_date,start_time,end_time,minutes,client_id,client_text,project_id,project_text,"
-                           "description,overtime,location,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",args<<updated);
+                           "description,overtime,comp_time,location,updated_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",args<<updated);
                 }
             }
             for(const auto& r:grouped) if(r["id"]!=primary["id"]) {
@@ -88,9 +89,11 @@ Row mergeEntries(Rows rows) {
         if(row["end_time"].toString()>result["end_time"].toString()) result["end_time"]=row["end_time"];
         if(result["location"].toString().isEmpty()) result["location"]=row["location"];
         if(row["overtime"].toBool()) result["overtime"]=true;
+        if(row["comp_time"].toBool()) result["comp_time"]=true;
         auto desc=row["description"].toString().trimmed();
         if(!desc.isEmpty()&&!descriptions.contains(desc,Qt::CaseInsensitive)) descriptions<<desc;
     }
+    if(result["overtime"].toBool()) result["comp_time"]=false;
     result["description"]=descriptions.join("; ");
     return result;
 }
@@ -103,6 +106,7 @@ class EntryEditor final:public QDialog {
     QComboBox *company=new QComboBox,*project=new QComboBox,*location=new QComboBox;
     QPlainTextEdit* description=new QPlainTextEdit;
     QCheckBox* extra=new QCheckBox("hora extra");
+    QCheckBox* comp=new QCheckBox("horas a compensar");
     QStringListModel* suggestions=new QStringListModel(this);
     QMap<QString,QString> names;
     QMap<QString,QStringList> active,inactive,history,descriptions;
@@ -280,7 +284,15 @@ public:
         form->addRow("Projeto:",project);
         form->addRow("Descrição:",description);
         form->addRow("Local:",location);
-        form->addRow("",extra);
+        comp->setChecked(!extra->isChecked()&&row["comp_time"].toBool());
+        connect(extra,&QCheckBox::toggled,this,[this](bool on){if(on)comp->setChecked(false);});
+        connect(comp,&QCheckBox::toggled,this,[this](bool on){if(on)extra->setChecked(false);});
+        auto kinds=new QHBoxLayout;
+        kinds->setSpacing(18);
+        kinds->addWidget(extra);
+        kinds->addWidget(comp);
+        kinds->addStretch();
+        form->addRow("",kinds);
         layout->addLayout(form);
         auto buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel);
         buttons->button(QDialogButtonBox::Save)->setText("Salvar");
@@ -296,6 +308,7 @@ public:
         result.project=project->currentText().trimmed();
         result.description=description->toPlainText().simplified();
         result.overtime=extra->isChecked();
+        result.compTime=comp->isChecked();
         result.location=location->currentText();
         for(auto& interval:intervals) result.blocks.append(TimeBlock{interval.start->text(),interval.end->text()});
         return result;

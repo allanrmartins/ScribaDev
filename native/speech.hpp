@@ -33,6 +33,8 @@ struct LiveLine {
     QString text;
 };
 
+QList<LiveLine> readLiveLines(const QString& folder,const SpeechOptions& opts);
+
 class Recorder {
     struct State;
     std::unique_ptr<State> session;

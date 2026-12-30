@@ -59,11 +59,19 @@ void testEntryEditor(Ledger& db,const QString& profile) {
     invalid=false;
     try {mergeEntries(conflict);} catch(const std::invalid_argument&) {invalid=true;}
     check(invalid,"incompatible clients");
+    rows.first()["comp_time"]=true;
+    check(mergeEntries(rows)["comp_time"].toBool(),"merge comp time");
     rows.last()["overtime"]=true;
     auto merged=mergeEntries(rows);
     check(merged["overtime"].toBool()&&merged["end_time"]=="17:00"&&merged["description"]=="Atendimento interno","merge draft");
     draft.blocks={{"08:00","17:00"}};
+    check(!merged["comp_time"].toBool(),"overtime takes precedence");
     draft.overtime=true;
+    draft.compTime=true;
+    invalid=false;
+    try {draft.validate();} catch(const std::invalid_argument&) {invalid=true;}
+    check(invalid,"mutually exclusive time categories");
+    draft.compTime=false;
     auto stale=rows;
     stale.last()["updated_at"]="stale";
     invalid=false;
@@ -163,6 +171,7 @@ void integration() {
     check(ledger.one("SELECT minutes FROM entries WHERE source_key='unit'")["minutes"].toInt()==45,"suggested minutes");
     check(recordsCli(p,{"timesheet","list","--month","2026-05","--suggested","--json"})==0,"list");
     check(recordsCli(p,{"timesheet","backup"})==0,"backup");
+    ledger.run("UPDATE entries SET comp_time=1 WHERE status='discarded'");
     auto data=workbook(ledger.run("SELECT *,client_text client,project_text project FROM entries WHERE status='discarded'"),{});
     check(data.startsWith("PK")&&data.contains("SUMIF"),"OOXML");
 #ifdef SCRIBA_HAS_ZIP_READER
@@ -173,7 +182,12 @@ void integration() {
     check(recordsCli(p,{"timesheet","import",xlsx})==0,"import");
     check(recordsCli(p,{"timesheet","import",xlsx})==0,"reimport");
     check(ledger.run("SELECT * FROM entries WHERE origin='import'").size()==1,"import idempotence");
+    check(ledger.one("SELECT comp_time FROM entries WHERE origin='import'")["comp_time"].toBool(),"comp time XLSX round trip");
 #endif
+    check(ledger.one("PRAGMA user_version")["user_version"].toInt()==4,"time schema");
+    check(recordsCli(p,{"timesheet","add","--date","2026-06-01","--start","08:00","--end","09:00","--client","ACME","--compensar"})==0,"comp time CLI");
+    auto comp=ledger.one("SELECT * FROM entries WHERE work_date='2026-06-01' AND comp_time=1");
+    check(!comp.isEmpty()&&!comp["overtime"].toBool(),"comp time persisted");
     testEntryEditor(ledger,p);
 }
 }

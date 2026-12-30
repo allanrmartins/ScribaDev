@@ -9,9 +9,9 @@ struct Ledger : DB {
     explicit Ledger(const QString& profile,const toml::table& cfg)
         :DB(setting(cfg,"timesheet","db_path",profile+"/timesheet.db")) {
         auto version=one("PRAGMA user_version")["user_version"].toInt();
-        if(version>3) throw std::runtime_error("O banco de apontamentos é de uma versão futura.");
+        if(version>4) throw std::runtime_error("O banco de apontamentos é de uma versão futura.");
         run("PRAGMA journal_mode=WAL");
-        if(version<3) transaction([&]{
+        if(version<4) transaction([&]{
             int current=one("PRAGMA user_version")["user_version"].toInt();
             if(!current) {
                 run(R"sql(CREATE TABLE clients (
@@ -75,7 +75,10 @@ struct Ledger : DB {
             if(current<3) {
                 run("ALTER TABLE entries ADD COLUMN source_key TEXT");
                 run("CREATE UNIQUE INDEX ux_entries_source ON entries(source_key) WHERE source_key IS NOT NULL");
-                run("PRAGMA user_version=3");
+            }
+            if(current<4) {
+                run("ALTER TABLE entries ADD COLUMN comp_time INTEGER NOT NULL DEFAULT 0");
+                run("PRAGMA user_version=4");
             }
         });
     }

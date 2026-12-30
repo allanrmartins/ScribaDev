@@ -362,6 +362,26 @@ struct Preview {
 };
 }
 
+QList<LiveLine> readLiveLines(const QString& folder,const SpeechOptions& opts) {
+    const Vocabulary vocab(opts.vocabFix?opts.hotwords:QString{});
+    QList<LiveLine> lines;
+    for(const QString& stream:QStringList{"mic","loopback"}) {
+        QFile file(QDir(folder).filePath(stream+".live.jsonl"));
+        if(!file.open(QIODevice::ReadOnly))continue;
+        while(!file.atEnd()){
+            const auto raw=file.readLine();
+            if(!raw.endsWith('\n'))break; // The recorder may still be writing this line.
+            const auto row=QJsonDocument::fromJson(raw).object();
+            const auto text=row["text"].toString().trimmed();
+            const double start=row["start"].toDouble(-1);
+            if(text.isEmpty()||start<0||start>1e10)continue;
+            lines.append({stream,start,row["end"].toDouble(start),vocab.fix(text)});
+        }
+    }
+    std::stable_sort(lines.begin(),lines.end(),[](const LiveLine& a,const LiveLine& b){return a.start<b.start;});
+    return lines;
+}
+
 struct Recorder::State {
     QDir dir;
     QElapsedTimer elapsed;

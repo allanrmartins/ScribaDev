@@ -21,6 +21,8 @@ A versão **1.4.28-native.3** verifica SHA-256 com as APIs do sistema e mantém 
 
 > **Antes de testar**, use uma conta separada. O aplicativo original e o nativo compartilham configurações e gravações. Confira as [opções de retenção, arquivamento e nuvem](docs/desktop-nativo.md#uso-e-diagnóstico) antes de abrir dados reais. Grave somente com a autorização necessária.
 
+Na [v1.5](docs/desktop-nativo.md#novidades-da-v15), use `scribadev live --desde 10m` para ler a prévia em andamento. Apontamentos inclui horas a compensar e migra o banco para o esquema 4. **Faça backup antes de atualizar**, pois a versão anterior não abre o banco migrado.
+
 ## Código-fonte
 
-Este repositório contém a implementação nativa em [C++](native/). O [projeto CMake](native/CMakeLists.txt) compila o desktop e a CLI. Para comparar com a implementação anterior, consulte a [revisão anterior à migração](https://github.com/allanrmartins/ScribaDev/tree/a1b684ea1d4d2c7ddfa2d4a972c9a60eacd9237a).
+Este repositório contém a implementação nativa em [C++](native/). O [projeto CMake](native/CMakeLists.txt) compila o desktop e a CLI. Para comparar com a implementação anterior, consulte a [revisão anterior à migração](https://github.com/allanrmartins/ScribaDev/tree/df33a1ebef440734c222ef876f7b842b10dd5bf3).

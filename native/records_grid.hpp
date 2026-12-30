@@ -181,7 +181,7 @@ class Hours final : public Window {
         auto client=row["client"].toString();
         return {row["start_time"].toString()+"-"+row["end_time"].toString(),hhmm(row["minutes"].toInt()),
             client.isEmpty()?"-":client,row["project"].toString(),row["description"].toString().trimmed(),
-            row["overtime"].toBool()?"extra":""};
+            row["overtime"].toBool()?"extra":row["comp_time"].toBool()?"compensar":""};
     }
     void postChecked() {
         Rows selected;
@@ -243,7 +243,7 @@ public:
         bold.setBold(true);
         auto warn=QColor(recordToken(theme,"warn","#d9a441"));
         auto markExtra=[&](QTreeWidgetItem* item,const Row& r){
-            if(!r["overtime"].toBool()) return;
+            if(!r["overtime"].toBool()&&!r["comp_time"].toBool()) return;
             item->setForeground(5,QColor(recordToken(theme,"info","#6a9ec9")));
             item->setFont(5,bold);
         };

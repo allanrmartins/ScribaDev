@@ -121,8 +121,17 @@ inline Handles Page::timesheet() {
         tree->setSelectionMode(extended ? QAbstractItemView::ExtendedSelection : QAbstractItemView::SingleSelection);
         tree->setAllColumnsShowFocus(true);
         tree->header()->setStretchLastSection(false);
-        for (int i=0;i<int(widths.size());++i)
-            if (widths[i]) tree->setColumnWidth(i,widths[i]);
+        tree->ensurePolished();
+        QFont bold=tree->font();
+        bold.setBold(true);
+        const QFontMetrics metrics(bold);
+        for (int i=0;i<int(widths.size());++i) {
+            if (!widths[i]) continue;
+            int need=tree->header()->fontMetrics().horizontalAdvance(headers[i]);
+            if(stretch==4 && (i==1||i==5))
+                need=qMax(need,metrics.horizontalAdvance(i==1?"00:00":"compensar"));
+            tree->setColumnWidth(i,qMax(widths[i],need+24));
+        }
         tree->header()->setSectionResizeMode(stretch,QHeaderView::Stretch);
         return tree;
     };

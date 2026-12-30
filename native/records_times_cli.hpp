@@ -12,6 +12,9 @@ struct HourCommand {
     }
     int save(Ledger& db) {
         bool automatic=command=="suggest";
+        const bool extra=args.contains("--extra"),comp=args.contains("--compensar");
+        if(extra&&comp) throw std::invalid_argument("Use --extra ou --compensar, apenas um.");
+        if(automatic&&(extra||comp)) throw std::invalid_argument("Use as opções de horas com timesheet add.");
         auto date=option("--date",QDate::currentDate().toString(Qt::ISODate));
         auto start=option("--start"),end=option("--end");
         auto key=option("--key"),origin=option("--origin",automatic?"claude":"manual");
@@ -31,8 +34,8 @@ struct HourCommand {
             QVariantList values{date,start,end,minutes,client,client.isValid()?QString{}:name,project,project.isValid()?QString{}:code,desc};
             if(existing.isEmpty()) {
                 db.run("INSERT INTO entries(work_date,start_time,end_time,minutes,client_id,client_text,project_id,project_text,description,"
-                    "status,origin,source_key,overtime,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    values<<QString(automatic?"suggested":"confirmed")<<origin<<(automatic?QVariant(key):QVariant{})<<args.contains("--extra")<<now()<<now());
+                    "status,origin,source_key,overtime,comp_time,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    values<<QString(automatic?"suggested":"confirmed")<<origin<<(automatic?QVariant(key):QVariant{})<<extra<<comp<<now()<<now());
                 id=qlonglong(sqlite3_last_insert_rowid(db.handle.get()));
                 result="created";
             } else {
@@ -102,7 +105,7 @@ struct HourCommand {
             if(detail.first().isEmpty()) detail.first()="-";
             detail.removeAll("");
             printRecord("  "+r["start_time"].toString()+"-"+r["end_time"].toString()+"  "+hhmm(r["minutes"].toInt()).rightJustified(5)+
-                "  "+detail.join("  ")+(r["overtime"].toBool()?" (extra)":"")+(r["status"]=="suggested"?" [?]":r["posted"].toBool()?" [L]":""));
+                "  "+detail.join("  ")+(r["overtime"].toBool()?" (extra)":r["comp_time"].toBool()?" (a compensar)":"")+(r["status"]=="suggested"?" [?]":r["posted"].toBool()?" [L]":""));
         }
         return printRecord(month+": total "+hhmm(total)+" | lançado "+hhmm(posted)+" | a lançar "+hhmm(total-posted)+" | sugestões "+hhmm(proposed));
     }

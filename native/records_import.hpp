@@ -178,9 +178,10 @@ int importWorkbook(Ledger& db,QString file,bool dry) {
                 if(dry) continue;
                 auto project=db.project(client,r[5]);
                 db.run("INSERT INTO entries(work_date,start_time,end_time,minutes,client_id,client_text,project_id,project_text,description,"
-                       "overtime,location,posted,origin,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'import',?,?)",
+                       "overtime,comp_time,location,posted,origin,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'import',?,?)",
                        {key,a,b,QTime::fromString(a,"HH:mm").secsTo(QTime::fromString(b,"HH:mm"))/60,client,client.isValid()?QString{}:name,
-                        project,project.isValid()?QString{}:r[5],r[6],fold(r[7]).contains("extra"),r[8],fold(r[9])=="sim",now(),now()});
+                        project,project.isValid()?QString{}:r[5],r[6],!fold(r[7]).contains("compens")&&fold(r[7]).contains("extra"),
+                        fold(r[7]).contains("compens"),r[8],fold(r[9])=="sim",now(),now()});
             }
             report<<QString("  %1  %2 apontamento(s)  (aba '%3')").arg(month.toString("yyyy-MM")).arg(imported-before).arg(it.key());
         }

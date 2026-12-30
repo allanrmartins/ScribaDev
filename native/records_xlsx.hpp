@@ -80,6 +80,7 @@ QByteArray workbook(const Rows& entries,const QMap<QString,QString>& notes) {
                 cell('F',r["project"].toString());
                 cell('G',r["description"].toString());
                 if(r["overtime"].toBool()) cell('H',"hora extra");
+                else if(r["comp_time"].toBool()) cell('H',"horas a compensar");
                 cell('I',r["location"].toString());
                 cell('J',r["posted"].toBool()?"SIM":"NÃO");
                 if(i+1==d.value().size()) cell('K',"SUM(D"+QString::number(first)+":D"+n+")",3,true);
