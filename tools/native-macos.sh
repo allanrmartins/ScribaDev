@@ -51,7 +51,7 @@ for plugin in platforms/libqoffscreen.dylib iconengines/libqsvgicon.dylib; do
     fi
 done
 for binary in "$app/Contents/MacOS/"{ScribaDevApp,scribadev} "$app/Contents/Frameworks/libscriba_desktop.dylib"; do
-    lipo -verify_arch arm64 "$binary"
+    lipo "$binary" -verify_arch arm64
 done
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
