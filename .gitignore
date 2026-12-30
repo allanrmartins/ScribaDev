@@ -1,11 +1,8 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
+# Compilação e distribuição
 build/
 dist/
-.venv/
-venv/
+CMakeUserPresets.json
+cmake-build-*/
 
 # ScribaDev — dados locais ficam em %LOCALAPPDATA%\ScribaDev, mas por garantia:
 meetings/
@@ -24,3 +21,7 @@ installer/macos/out/
 
 # Lavish - artefatos de review visual (HTML efemero, nao e fonte)
 .lavish/
+
+# Cache local de instalações anteriores
+__pycache__/
+*.pyc

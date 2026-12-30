@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>ScribaDevApp</string>
+<key>CFBundleIdentifier</key><string>dev.scribadev.native</string>
+<key>CFBundleName</key><string>ScribaDev Nativo</string>
+<key>CFBundleDisplayName</key><string>ScribaDev Nativo</string>
+<key>CFBundleIconFile</key><string>scriba.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>${PROJECT_VERSION}</string>
+<key>CFBundleShortVersionString</key><string>${PROJECT_VERSION}</string>
+<key>LSMinimumSystemVersion</key><string>14.2</string>
+<key>NSMicrophoneUsageDescription</key><string>O ScribaDev usa o microfone para transcrever suas falas nas reuniões.</string>
+<key>NSAudioCaptureUsageDescription</key><string>O ScribaDev usa o áudio do sistema para transcrever as falas dos participantes.</string>
+</dict></plist>

@@ -1,25 +1,14 @@
 # Contribuindo com o ScribaDev
 
-Obrigado pelo interesse!
-O ScribaDev é uma ferramenta local e privada de gravação/transcrição de reuniões - toda contribuição que preserve esse espírito é bem-vinda.
+## Compilação e testes
 
-## Rodando do código-fonte
+O desktop e a CLI usam C++20, Qt 6 e CMake. Siga o [guia nativo](docs/desktop-nativo.md) para configurar o SDK e os testes de voz.
 
-- **Windows**: `powershell -ExecutionPolicy Bypass -File setup.ps1` (cria o venv em `%LOCALAPPDATA%\ScribaDev\venv`, instala as dependências e põe `scribadev` no PATH).
-- **macOS**: `./setup.sh` (equivalente; STT acelerado por Metal em Apple Silicon).
-- **Linux**: suportado para desenvolvimento e transcrição de arquivos (captura ao vivo ainda não - épico #104).
-
-## Testes
-
-A suíte roda sem dependências nativas (elas são mockadas) e sem display:
-
-```bash
-python -m unittest discover -s tests
-```
-
-- Rode a suíte antes de qualquer push: o CI executa exatamente isso em Windows, Linux e macOS a cada push/PR.
-- Teste novo acompanha toda correção de bug ou feature; testes de UI Qt rodam offscreen (`QT_QPA_PLATFORM=offscreen`).
-- Testes nunca devem tocar dados reais do usuário (`%LOCALAPPDATA%\ScribaDev`): isole `util.APP_DIR` num tempdir (padrão dos testes existentes).
+- No Windows, execute `./tools/native-windows.ps1` no Developer PowerShell x64.
+- No macOS, execute `bash installer/macos/build-native.sh`.
+- Inclua um teste para cada correção ou recurso. Use CTest e `QT_QPA_PLATFORM=offscreen` para testar a interface.
+- Execute os testes com perfil temporário e dados sintéticos. Nunca use as gravações pessoais de quem está executando a suíte.
+- A CI valida Windows x64 e macOS Apple Silicon. Os testes de inferência baixam modelos em separado.
 
 ## Convenções de PR
 

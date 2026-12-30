@@ -1,5 +1,7 @@
 * text=auto
 *.ps1 text eol=crlf
-*.py text eol=lf
 *.md text eol=lf
 *.toml text eol=lf
+native/vendor/** linguist-vendored
+tools/native-macos.sh text eol=lf
+installer/macos/build-native.sh text eol=lf

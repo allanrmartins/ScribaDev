@@ -1,0 +1,64 @@
+name: Plugin TinyASR e TinyLID
+
+on:
+  workflow_dispatch:
+    inputs:
+      lto:
+        description: Otimização de link (mantém a seleção SIMD por hardware)
+        type: choice
+        default: thin
+        options: [thin, fat]
+  push:
+    branches: [main, feat/tinyasr-plugin]
+    paths:
+      - .github/workflows/tinyasr.yml
+      - tools/build-tinyasr.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+            file: tinyasr.dll
+          - os: macos-26-intel
+            platform: macos
+            file: libtinyasr.dylib
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Preparar os destinos do Rust
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          rustup override set 1.100.1
+          if ($IsMacOS) {
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          }
+      - name: Compilar e testar a API 10
+        shell: pwsh
+        env:
+          SCRIBA_LTO: ${{ inputs.lto || 'thin' }}
+        run: ./tools/build-tinyasr.ps1 -Lto $env:SCRIBA_LTO
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinyasr-${{ matrix.platform }}
+          path: build/tinyasr-dist/${{ matrix.platform }}/${{ matrix.file }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: tinyasr-models
+          path: build/tinyasr-dist/models/
+          if-no-files-found: error
+          compression-level: 0
