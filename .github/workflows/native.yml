@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-26, macos-26-intel]
+        os: [windows-latest, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -64,8 +64,8 @@ jobs:
           if-no-files-found: error
           path: |
             dist/cpp9
-            installer/macos/out/*.dmg
-            installer/macos/out/*.zip
+            installer/macos/out/*-arm64.dmg
+            installer/macos/out/*-arm64.zip
       - name: Gerar e testar o instalador nativo
         if: runner.os == 'Windows'
         shell: pwsh
@@ -111,10 +111,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir publish
-          find packages -type f \( -name 'ScribaDev-Nativo-*-setup.exe' -o -name 'ScribaDev-Nativo-*.dmg' -o -name 'ScribaDev-Nativo-*.zip' \) -exec cp -t publish -- {} +
+          find packages -type f \( -name 'ScribaDev-Nativo-*-setup.exe' -o -name 'ScribaDev-Nativo-*-arm64.dmg' -o -name 'ScribaDev-Nativo-*-arm64.zip' \) -exec cp -t publish -- {} +
           cd publish
           files=(ScribaDev-Nativo-*)
-          test "${#files[@]}" = 3
+          test "${#files[@]}" = 2
           for file in "${files[@]}"; do
             version=${file#ScribaDev-Nativo-}
             version=${version%-*}

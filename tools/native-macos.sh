@@ -1,5 +1,9 @@
 #!/bin/bash
 set -euo pipefail
+if [[ "$(uname -m)" != arm64 ]]; then
+    echo "A distribuição para macOS requer Apple Silicon em modo nativo (arm64)." >&2
+    exit 1
+fi
 cd "$(dirname "$0")/.."
 qt="${QT_ROOT_DIR:-$PWD/build/qt/6.11.3/macos}"
 build="${BUILD_DIR:-build/metal8}"
@@ -8,7 +12,7 @@ app="$stage/ScribaDev-Nativo.app"
 if [[ -e "$app" ]]; then echo "Escolha um STAGE_DIR novo" >&2; exit 1; fi
 cmake -DSCRIBA_BUNDLE_TURBO="${BUNDLE_TURBO:-OFF}" -P tools/speech_model.cmake
 cmake -P tools/speech_archives.cmake
-cmake -S native -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" -DCMAKE_OSX_DEPLOYMENT_TARGET=14.2 -DBUILD_TESTING=ON -DSCRIBA_METAL="${SCRIBA_METAL:-ON}" -DSCRIBA_DIARIZATION=ON
+cmake -S native -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.2 -DBUILD_TESTING=ON -DSCRIBA_METAL="${SCRIBA_METAL:-ON}" -DSCRIBA_DIARIZATION=ON
 cmake --build "$build" --config Release --parallel 4
 export QT_QPA_FONTDIR="/System/Library/Fonts/Supplemental"
 ctest --test-dir "$build" -C Release -j 3 --output-on-failure --timeout 180
@@ -46,6 +50,9 @@ for plugin in platforms/libqoffscreen.dylib iconengines/libqsvgicon.dylib; do
         fi
     fi
 done
+for binary in "$app/Contents/MacOS/"{ScribaDevApp,scribadev} "$app/Contents/Frameworks/libscriba_desktop.dylib"; do
+    lipo -verify_arch arm64 "$binary"
+done
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 if find "$app" -iname '*python*' -o -iname '*pyside*' -o -iname '*.py' | grep -q .; then exit 1; fi
@@ -66,7 +73,7 @@ out="${1:-installer/macos/out}"
 mkdir -p "$out"
 version=$("$app/Contents/MacOS/scribadev" --version | sed 's/^scribadev v//')
 ln -s /Applications "$stage/Applications"
-base="ScribaDev-Nativo-$version-$(uname -m)"
+base="ScribaDev-Nativo-$version-arm64"
 # A hosted runner may temporarily have no disk image device available.
 # Keep incomplete images out of the directory uploaded by CI.
 scratch=$(mktemp -d)

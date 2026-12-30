@@ -21,6 +21,7 @@ foreach($path in @(
     'tools/bench-turbo.ps1','tools/cuda-sdk.ps1','tools/speech_archives.cmake','tools/speech_archive_check.cpp',
     'tools/audit-ui.ps1','tools/bench-native.ps1','tools/source-native.ps1',
     'installer/windows/build-native.ps1','installer/windows/scribadev-native.iss','installer/macos/build-native.sh',
+    'docs/validacao-v1.5.md','docs/bench-v1.5.csv','docs/comparacao-visual-v1.5.csv',
     'docs/desktop-nativo.md','docs/bench-tinyasr-native3.csv','docs/bench-whisper-tiny-vs-tinyasr.csv','docs/bench-whisper-tiny-vs-tinyasr-ram.csv',
     'docs/resultado-cpp9.md','docs/medidas-cpp9.csv','docs/codecs-cpp9.csv','docs/comparacao-visual-cpp9.csv',
     '.github/workflows/native.yml','.github/workflows/tinyasr.yml','tools/build-tinyasr.ps1','tools/tinyasr-flow.cmake','tools/tiny_session_check.cpp','tools/bench-tinyasr.ps1'

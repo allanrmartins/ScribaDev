@@ -8,7 +8,7 @@ O desktop e a CLI usam C++20, Qt 6 e CMake. Siga o [guia nativo](docs/desktop-na
 - No macOS, execute `bash installer/macos/build-native.sh`.
 - Inclua um teste para cada correção ou recurso. Use CTest e `QT_QPA_PLATFORM=offscreen` para testar a interface.
 - Execute os testes com perfil temporário e dados sintéticos. Nunca use as gravações pessoais de quem está executando a suíte.
-- A CI valida Windows x64, macOS Intel e Apple Silicon. Os testes de inferência baixam modelos em separado.
+- A CI valida Windows x64 e macOS Apple Silicon. Os testes de inferência baixam modelos em separado.
 
 ## Convenções de PR
 
