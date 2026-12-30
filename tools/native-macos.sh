@@ -66,4 +66,23 @@ out="${1:-installer/macos/out}"
 mkdir -p "$out"
 version=$("$app/Contents/MacOS/scribadev" --version | sed 's/^scribadev v//')
 ln -s /Applications "$stage/Applications"
-hdiutil create -srcfolder "$stage" -format UDZO -volname ScribaDev "$out/ScribaDev-Nativo-$version-$(uname -m).dmg"
+base="ScribaDev-Nativo-$version-$(uname -m)"
+# A hosted runner may temporarily have no disk image device available.
+# Keep incomplete images out of the directory uploaded by CI.
+scratch=$(mktemp -d)
+for delay in 0 5 15; do
+    sleep "$delay"
+    image="$scratch/$delay.dmg"
+    if hdiutil create -srcfolder "$stage" -format UDZO -volname ScribaDev "$image" &&
+       hdiutil verify "$image"; then
+        mv "$image" "$out/$base.dmg"
+        exit 0
+    fi
+done
+echo "DMG indisponível. Verificando a distribuição ZIP do aplicativo." >&2
+ditto -c -k --sequesterRsrc --keepParent "$app" "$scratch/$base.zip"
+ditto -x -k "$scratch/$base.zip" "$scratch/test"
+restored="$scratch/test/ScribaDev-Nativo.app"
+codesign --verify --deep --strict "$restored"
+env -u DYLD_LIBRARY_PATH -u QT_PLUGIN_PATH HOME="$profile" QT_QPA_PLATFORM=offscreen "$restored/Contents/MacOS/scribadev" --check-runtime
+mv "$scratch/$base.zip" "$out/$base.zip"

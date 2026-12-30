@@ -112,6 +112,8 @@ $crt=Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT" -Directory | Sor
 if(!$crt){throw 'Bibliotecas redistribuíveis do MSVC ausentes.'}
 Copy-Item "$($crt.FullName)/msvcp*.dll","$($crt.FullName)/vcruntime*.dll","$($crt.FullName)/concrt*.dll" -Destination $stagePath
 if (Get-ChildItem -LiteralPath $stagePath -Recurse -File | Where-Object { $_.Name -match '(?i)python|pyside|shiboken|cython|pyinstaller|\.py[cdx]?$' }) { throw 'Dependência indevida no pacote' }
+cmake "-Druntime=$stagePath" -P native/check_qt_runtime.cmake
+Test-ScribaExit 'Dependências Qt do pacote'
 $oldPath=$env:PATH
 $oldLocal=$env:LOCALAPPDATA
 $oldPlugins=$env:QT_PLUGIN_PATH
@@ -146,7 +148,8 @@ try {
     }
 } finally { $env:PATH=$oldPath; $env:LOCALAPPDATA=$oldLocal; $env:QT_PLUGIN_PATH=$oldPlugins }
 if($Installer){
-    $version=((Select-String -Path native/CMakeLists.txt -Pattern 'project\(ScribaDevNative VERSION ([0-9.]+)').Matches[0].Groups[1].Value)
+    $version=(& "$stagePath/scribadev.exe" --version) -replace '^scribadev v',''
+    if($version -notmatch '^\d+\.\d+\.\d+(?:-native\.\d+)?$'){throw 'Versão nativa inválida'}
     $compiler=Get-Command ISCC.exe -ErrorAction SilentlyContinue
     if(!$compiler){throw 'Inno Setup 6 ausente do PATH'}
     New-Item -ItemType Directory $OutDir -Force|Out-Null

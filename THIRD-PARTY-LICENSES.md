@@ -13,9 +13,10 @@ O pacote inclui os avisos de licença do whisper.cpp e ggml em `whisper.LICENSE`
 
 - Silero VAD 5.1.2 acompanha `models/silero.LICENSE`. A leitura, a gravação e o corte de áudio usam dr_flac, libFLAC 1.5.0 (BSD-3), libogg, libopus e libopusfile, com os avisos em `archive-audio.LICENSE`.
 - A instalação com diarização inclui sherpa-onnx, ONNX Runtime, Pyannote Segmentation 3.0 e WeSpeaker ResNet34 LM. Veja as atribuições e licenças em `models/diarization/`.
+- O [plugin TinyASR e TinyLID](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) e o modelo multilíngue são opcionais. O aplicativo baixa junto a licença Apache-2.0 em `LICENSE` e a licença MIT de Silero VAD em `silero.LICENSE`. Os dois arquivos ficam com o plugin no perfil do usuário.
 - A edição CUDA inclui as bibliotecas cudart, cuBLAS e cuBLASLt. Os termos da NVIDIA acompanham os binários em `cuda/NVIDIA-LICENSE.txt`. O driver é fornecido pelo sistema de destino.
 
-Os itens da seção seguinte descrevem a distribuição Python.
+As seções a seguir registram as dependências da antiga distribuição Python para referência histórica. O aplicativo nativo usa os componentes descritos acima.
 
 ## Runtime Python (todas as plataformas)
 

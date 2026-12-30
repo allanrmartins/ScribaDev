@@ -97,7 +97,7 @@ function(scriba_add_cuda)
         DEPENDS ggml-cuda VERBATIM)
 endfunction()
 
-add_library(scriba-speech STATIC "${CMAKE_CURRENT_LIST_DIR}/speech.cpp")
+add_library(scriba-speech STATIC "${CMAKE_CURRENT_LIST_DIR}/speech.cpp" "${CMAKE_CURRENT_LIST_DIR}/tiny_plugin.cpp")
 set_target_properties(scriba-speech PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(scriba-speech PUBLIC "${CMAKE_CURRENT_LIST_DIR}")
 target_compile_definitions(scriba-speech PRIVATE QT_NO_KEYWORDS)
@@ -114,7 +114,7 @@ elseif(SCRIBA_METAL)
     target_compile_definitions(scriba-speech PUBLIC SCRIBA_METAL=1)
 endif()
 if(WIN32)
-    target_link_libraries(scriba-speech PRIVATE ole32 uuid)
+    target_link_libraries(scriba-speech PRIVATE ole32 uuid bcrypt)
 elseif(APPLE)
     target_link_libraries(scriba-speech PRIVATE "-framework CoreAudio" "-framework CoreFoundation" "-framework IOKit"
         "-framework Foundation" "-framework AudioToolbox" objc)
@@ -124,6 +124,15 @@ include("${CMAKE_CURRENT_LIST_DIR}/speech_archives.cmake")
 
 set(SCRIBA_TEST_MODEL "${CMAKE_CURRENT_LIST_DIR}/../build/speech/ggml-tiny.bin")
 if(BUILD_TESTING)
+    if(MSVC AND CMAKE_GENERATOR MATCHES "Ninja")
+        # A localized /showIncludes prefix can be misdecoded by Ninja. Ensure
+        # every consumer is rebuilt when the SpeechOptions layout changes.
+        set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/speech.cpp" "${CMAKE_CURRENT_LIST_DIR}/pure_app.cpp"
+            "${CMAKE_CURRENT_LIST_DIR}/../tools/speech_check.cpp" "${CMAKE_CURRENT_LIST_DIR}/../tools/tiny_session_check.cpp"
+            APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/speech.hpp")
+    endif()
+    add_executable(check-tiny-session "${CMAKE_CURRENT_LIST_DIR}/../tools/tiny_session_check.cpp")
+    target_link_libraries(check-tiny-session PRIVATE scriba-speech)
     add_executable(check-detection "${CMAKE_CURRENT_LIST_DIR}/../tools/speech_detection_check.cpp")
     target_compile_definitions(check-detection PRIVATE QT_NO_KEYWORDS TOML_EXCEPTIONS=1)
     target_link_libraries(check-detection PRIVATE scriba-speech)

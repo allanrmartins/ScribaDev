@@ -1,4 +1,5 @@
 #include "pure_theme.hpp"
+#include "tiny_plugin.hpp"
 #include "preferences_model.hpp"
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QSaveFile>
@@ -118,6 +119,8 @@ Tokens applyTheme(const QString& slug, double zoom) {
 }
 
 QString modelPath(const QString& profile, const QString& model, QWidget* owner) {
+    if (model=="tinyasr")
+        return owner ? installTinyPlugin(profile,owner) : tiny::installed(profile);
     const auto env=qEnvironmentVariable("SCRIBA_WHISPER_MODEL");
     if (QFileInfo(env).isFile()) return env;
     if (QFileInfo(model).isAbsolute() && QFileInfo(model).isFile()) return model;

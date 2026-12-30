@@ -4,6 +4,7 @@
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <iostream>
+#include "tiny_plugin.hpp"
 #ifdef _WIN32
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -167,15 +168,21 @@ std::optional<int> preferencesCli(const QString& profile,const QStringList& args
 #endif
         }
         if (args.value(0)=="components") {
-            QString model;
+            QString model, offlinePackage;
             bool voices=false,cuda=false;
             for (int i=1;i<args.size();++i) {
                 if (args[i]=="--model" && i+1<args.size()) model=args[++i];
                 else if (args[i].startsWith("--model=")) model=args[i].mid(8);
+                else if (args[i]=="--from" && i+1<args.size()) {
+                    offlinePackage=args[++i];
+                    if (offlinePackage.isEmpty() || !QDir(offlinePackage).exists()) return 2;
+                }
                 else if (args[i]=="--cuda") cuda=true;
-                else if (args[i]=="--voices" || args[i]=="--check") voices=true;
-                else return 2;
+                else if (args[i]=="--voices") voices=true;
+                else if (args[i]!="--check") return 2;
             }
+            if (!offlinePackage.isEmpty() && (model!="tinyasr" || args.contains("--check"))) return 2;
+            if (args.contains("--check") && model!="tinyasr") voices=true;
             bool cudaAvailable=cuda && speechBackends().contains("cuda");
             if (cudaAvailable) std::cout<<"CUDA disponível no motor de transcrição.\n";
             else if (cuda) std::cerr<<"CUDA indisponível neste computador ou nesta compilação.\n";
@@ -187,9 +194,13 @@ std::optional<int> preferencesCli(const QString& profile,const QStringList& args
             }
             if (!model.isEmpty()) {
                 if (args.contains("--check")) {
-                    auto path=modelPath(profile,model,nullptr);
+                    auto path=model=="tinyasr" ? tiny::installed(profile,true) : modelPath(profile,model,nullptr);
                     if (path.isEmpty()) {std::cerr<<"Modelo ausente: "<<model.toStdString()<<"\n";return 1;}
                     std::cout<<path.toStdString()<<"\n";
+                } else if (model=="tinyasr") {
+                    auto path=installTinyPlugin(profile,nullptr,offlinePackage);
+                    if (path.isEmpty()) return 1;
+                    std::cout<<path.toStdString()<<std::endl;
                 } else if (int result=componentModel(profile,model)) return result;
             }
             if (!voiceError.isEmpty() || (cuda && !cudaAvailable)) return 1;

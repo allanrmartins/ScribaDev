@@ -12,6 +12,12 @@ Push-Location (Split-Path -Parent $PSScriptRoot)
 try {
 if (-not ('ScribaErrorMode' -as [type])) { Add-Type -TypeDefinition 'using System.Runtime.InteropServices;public static class ScribaErrorMode { [DllImport("kernel32.dll")]public static extern uint SetErrorMode(uint mode); }' -ErrorAction Stop }
 $oldMode=[ScribaErrorMode]::SetErrorMode(0x8003)
+if(!$Reuse -and $IsWindows) {
+    foreach($file in 'Qt6Core.dll','Qt6Gui.dll','Qt6Network.dll','Qt6Widgets.dll','Qt6Svg.dll',
+                     'platforms/qoffscreen.dll','iconengines/qsvgicon.dll','scriba_desktop.dll') {
+        if(!(Test-Path -LiteralPath "$Package/$file" -PathType Leaf)){throw "Pacote de teste incompleto. Falta $Package/$file"}
+    }
+}
 $env:QT_FORCE_STDERR_LOGGING='1'
 $env:QT_QPA_PLATFORM='offscreen'
 # The historical captures use this temporary profile name for the path fields.

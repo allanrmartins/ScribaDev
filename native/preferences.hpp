@@ -7,7 +7,7 @@
 #include <QStringList>
 
 namespace scriba::pure {
-void verifyPreferences(const QString& profile,const Tokens& theme);
+void verifyPreferences(const QString& profile,const Tokens& theme,const QString& screenshots);
 void previewSetup(QWidget* wizard,int cores,int ramGB,int diskGB);
 bool startup(std::optional<bool> change={});
 std::optional<int> preferencesCli(const QString& profile,const QStringList& args);

@@ -38,6 +38,33 @@ namespace scriba::pure {
 using namespace ui;
 static const QString release=QStringLiteral(SCRIBA_RELEASE);
 static const QString repo="https://github.com/allanrmartins/ScribaDev";
+static QVersionNumber nativeVersion(QString name) {
+    // v1.5 and v1.5.0 denote the same release. Keep the original tag for links.
+    static const QRegularExpression pattern(R"(^([0-9]+\.[0-9]+)(\.[0-9]+)?(?:-native\.([0-9]+))?$)");
+    const auto match=pattern.match(name);
+    if (!match.hasMatch()) return {};
+    const QString patch=match.hasCaptured(2) ? match.captured(2) : QStringLiteral(".0");
+    const auto suffix=match.hasCaptured(3) ? ".0."+match.captured(3) : QStringLiteral(".1");
+    return QVersionNumber::fromString(match.captured(1)+patch+suffix);
+}
+static QString latestNativeRelease(const QJsonArray& releases, bool previews) {
+    QString latest;
+    for (const auto& value : releases) {
+        const auto item=value.toObject();
+        auto tag=item["tag_name"].toString();
+        if (item["draft"].toBool() || !tag.startsWith('v')) continue;
+        if (!previews && (item["prerelease"].toBool() || tag.contains("-native."))) continue;
+        if (!tag.contains("-native.")) {
+            bool desktop=false;
+            for (const auto& asset : item["assets"].toArray())
+                if (asset.toObject()["name"].toString().startsWith("ScribaDev-Nativo-")) desktop=true;
+            if (!desktop) continue;
+        }
+        tag.remove(0,1);
+        if (nativeVersion(tag)>nativeVersion(latest)) latest=tag;
+    }
+    return latest;
+}
 static const QStringList themes={"","vscode","sublime","claude","light"};
 static uintptr_t ptr(QObject* w) { return reinterpret_cast<uintptr_t>(w); }
 static QByteArray read(const QString& path) {
@@ -155,7 +182,10 @@ static QString process(const Profile& p,const QString& folder,const QString& mod
         }
         auto opts=p.speech;
         if(opts.engine=="cloud")opts.cloudApiKey=unprotect(opts.cloudApiKey);
-        note=transcribe(folder,model,opts);
+        const bool tiny=opts.engine!="cloud" && model=="tinyasr";
+        const auto file=tiny ? modelPath(p.dir,model,nullptr) : model;
+        if (tiny && file.isEmpty()) throw std::runtime_error("Instale o plugin com scribadev components --model tinyasr.");
+        note=transcribe(folder,file,opts);
     }
     auto raw=read(note);
     auto original=Moments::interleave(folder,raw);
@@ -334,7 +364,10 @@ class Desktop final:public QObject {
     void openActions() {guard([&]{show(actions(&window,t,profile.dir));});}
     void reload() {
         guard([&]{
+            auto cache=profile.speech.cache;
             profile=Profile(profile.dir);
+            if (profile.model=="tinyasr" && profile.speech.engine!="cloud")
+                profile.speech.cache=cache ? cache : createSpeechCache();
             poll.setInterval(profile.interval*1000);
             layout(); refresh();
         });
@@ -353,7 +386,7 @@ class Desktop final:public QObject {
         if(testing||checkingUpdates)return;
         checkingUpdates=true;
         auto manager=new QNetworkAccessManager(this);
-        QNetworkRequest request(QUrl("https://api.github.com/repos/allanrmartins/ScribaDev/releases/latest"));
+        QNetworkRequest request(QUrl("https://api.github.com/repos/allanrmartins/ScribaDev/releases?per_page=30"));
         request.setRawHeader("User-Agent","ScribaDev/"+release.toLatin1());
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
         request.setTransferTimeout(15000);
@@ -361,15 +394,13 @@ class Desktop final:public QObject {
         connect(reply,&QNetworkReply::finished,this,[this,reply,manager,announce]{
             checkingUpdates=false;
             manager->deleteLater();
-            auto info=QJsonDocument::fromJson(reply->readAll()).object();
-            auto tag=info["tag_name"].toString();
-            if(tag.startsWith('v'))tag.remove(0,1);
-            if(reply->error()||!QRegularExpression("^[0-9]+\\.[0-9]+\\.[0-9]+$").match(tag).hasMatch()){
+            const auto tag=latestNativeRelease(QJsonDocument::fromJson(reply->readAll()).array(),release.contains("-native."));
+            if(reply->error()||tag.isEmpty()){
                 if(announce)tray.showMessage("ScribaDev","Não foi possível verificar as atualizações.");
                 return;
             }
             guard([&]{profile.save("last_update_check",QDate::currentDate().toString(Qt::ISODate));});
-            if(QVersionNumber::fromString(tag)>QVersionNumber::fromString(release)){
+            if(nativeVersion(tag)>nativeVersion(release)){
                 latest=tag;renderUpdate();
                 if(announce)mainWindow();
             }else if(announce)tray.showMessage("ScribaDev","Você já está na versão mais recente.");
@@ -505,7 +536,7 @@ class Desktop final:public QObject {
             auto open=detail->isHidden();
             if(open)detail->setText("Microfone    "+(profile.mic.isEmpty()?QString("Padrão"):profile.mic)+
                 "\nWhisper    "+(profile.speech.engine=="cloud" ? profile.speech.cloudModel+" · Nuvem" :
-                    profile.model+" · "+preferredDevice(profile.speech.device)+(modelPath(profile.dir,profile.model,nullptr).isEmpty()?" · modelo indisponível":"")));
+                    profile.model+" · "+(profile.model=="tinyasr" ? QString("CPU") : preferredDevice(profile.speech.device))+(modelPath(profile.dir,profile.model,nullptr).isEmpty()?" · modelo indisponível":"")));
             header->setIcon(icon(open?"chevron-down":"chevron-right",c("accent_hover")));detail->setVisible(open);
         });
         h=dashboard(ptr(root),t,profile.zoom,ptr(new QLabel("v"+release)),ptr(new QLabel("Claude CLI deslogado")),ptr(services));
@@ -531,7 +562,7 @@ class Desktop final:public QObject {
         button("_update_btn")->setIcon(icon("arrow-upload",c("on_accent")));
         connect(button("_update_btn"),&QPushButton::clicked,this,[this]{
             if(recorder.active()){label("_update_lbl")->setText("Pare a gravação antes de atualizar.");return;}
-            QDesktopServices::openUrl(QUrl(repo+"/releases/latest"));
+            QDesktopServices::openUrl(QUrl(repo+"/releases/tag/v"+latest));
         });
         renderUpdate();
         sync();
@@ -607,7 +638,12 @@ class Desktop final:public QObject {
     void enqueue(const QString& folder){
         if(queued.contains(folder))return;
         queued.insert(folder);sync();
-        auto model=profile.speech.engine=="cloud"?profile.speech.cloudModel:modelPath(profile.dir,profile.model,&window);
+        // A resident TinyASR model is checked by the worker. Only prompt on the UI
+        // thread when the plugin is absent, never hash all assets on every enqueue.
+        const bool localTiny=profile.speech.engine!="cloud" && profile.model=="tinyasr";
+        auto model=profile.speech.engine=="cloud"?profile.speech.cloudModel:
+            modelPath(profile.dir,profile.model,localTiny?nullptr:&window);
+        if (localTiny && model.isEmpty()) model=modelPath(profile.dir,profile.model,&window);
         if(model.isEmpty()){
             queued.remove(folder);sync();fail("Modelo "+profile.model+" indisponível. O áudio continua em "+folder);return;
         }
@@ -631,7 +667,22 @@ class Desktop final:public QObject {
             overlay.speakers=qBound(1,profile.state()["last_num_speakers"].toInt(1),999);overlay.committed=false;
             clock.restart();autoSession=automatic;
             moments.start(profile.dir,current);
-            if(profile.live)recorder.startLive(profile.model,profile.speech);
+            if(profile.live) {
+                const auto model=profile.model=="tinyasr" ? modelPath(profile.dir,profile.model,nullptr) : profile.model;
+                if(!model.isEmpty()) recorder.startLive(model,profile.speech);
+                else log("Prévia indisponível. Instale o plugin TinyASR para usar este modelo.");
+            }
+            // Live preview already warms this same cache on its own worker.
+            if (!profile.live && profile.model=="tinyasr" && profile.speech.engine!="cloud") {
+                jobs.start([opts=profile.speech] {
+                    try {
+                        prepareTinySpeech(modelPath(opts.profile,"tinyasr",nullptr),opts);
+                    } catch (const std::exception& e) {
+                        // Recording is independent. Final processing retries with full checks.
+                        qWarning("TinyASR: %s",e.what());
+                    }
+                });
+            }
             log("Gravação iniciada");sync();
         });
     }
@@ -788,6 +839,7 @@ public:
     Desktop(Profile p,bool test):profile(std::move(p)),trayMenu(ptr(&menu),"Iniciar com o sistema",
         {"Automático","Escuro (VS Code)","Escuro (Sublime)","Escuro (Claude)","Claro"}),testing(test) {
         jobs.setMaxThreadCount(1);
+        profile.speech.cache=createSpeechCache();
         moments.recording=[this]{return recorder.active();};
         moments.notify=[this](const QString& msg){log(msg);tray.showMessage("ScribaDev",msg);};
         window.setWindowTitle("ScribaDev v"+release);
@@ -862,7 +914,21 @@ public:
             if(auto focus=qApp->focusWidget())focus->clearFocus();
             grab(crash.data(),"crash");
         }
-        verifyPreferences(profile.dir,t);Moments::verify(profile.dir);
+        const auto feed=QJsonDocument::fromJson(R"([
+            {"tag_name":"v9.0.0"},{"tag_name":"v1.4.28-native.10","prerelease":true},
+            {"tag_name":"v1.4.28-native.2"},{"tag_name":"v2.0.0-native.1","draft":true}
+        ])").array();
+        const auto stableFeed=QJsonDocument::fromJson(R"([
+            {"tag_name":"v1.5","assets":[{"name":"ScribaDev-Nativo-1.5.0-arm64.dmg"}]},
+            {"tag_name":"tinyasr-api10-r1"},{"tag_name":"v9.0.0","assets":[{"name":"other.exe"}]},
+            {"tag_name":"v1.6-native.1","prerelease":true},
+            {"tag_name":"v1.6","draft":true,"assets":[{"name":"ScribaDev-Nativo-1.6.0-setup.exe"}]}
+        ])").array();
+        if (nativeVersion(release).isNull() || latestNativeRelease(feed,true)!="1.4.28-native.10" ||
+            latestNativeRelease(stableFeed,false)!="1.5" || nativeVersion("1.5")!=nativeVersion("1.5.0") ||
+            nativeVersion("1.5.0-native.10")>=nativeVersion("1.5") || nativeVersion("1.5.1")<=nativeVersion("1.5"))
+            throw std::runtime_error("Canal de atualizações nativas inválido");
+        verifyPreferences(profile.dir,t,output);Moments::verify(profile.dir);
         call="Teams";sync(true);grab(&window,"recording");call.clear();sync();
         overlay.preview=true;overlay.camera=true;overlay.time="01:15";
         grab(&overlay,"pill-idle");overlay.mode="recording";grab(&overlay,"pill-recording");
@@ -972,16 +1038,17 @@ static int dispatch(QStringList args) {
         }
         return out("ScribaDev v"+release+" · C++20 · Qt "+qVersion()+" · UI OK");
     }
-    if(cmd=="--help"||cmd=="-h")return out("scribadev [run | setup | wizard | split PASTA TEMPO | purge [--dry-run] | settings | notes | timesheet | devices | detect | doctor [--ui] | record SEGUNDOS | transcribe PASTA | summarize PASTA | process PASTA | search | show PASTA | reindex | autostart | shortcut | components | --version]");
+    if(cmd=="--help"||cmd=="-h")return out("scribadev [run | setup | wizard | split PASTA TEMPO | purge [--dry-run] | settings | notes | timesheet | devices | detect | doctor [--ui] | record SEGUNDOS | transcribe PASTA | summarize PASTA | process PASTA | search | show PASTA | reindex | autostart | shortcut | components [--model tinyasr [--check | --from PASTA]] | --version]");
     if(cmd=="doctor"){
         if(args.contains("--export"))return out(exportDiagnosticZip(p.dir,p.recordings,args.value(args.indexOf("--export")+1)));
         const bool cloud=p.speech.engine=="cloud";
+        const bool tiny=!cloud && p.model=="tinyasr";
         auto path=cloud?QString{}:modelPath(p.dir,p.model,nullptr);
         return out(QString("ScribaDev v%1 · Qt %2 · %3\nPerfil: %4\nModelo: %5\nArquivo: %6\nDispositivo: %7\nDisponíveis: %8")
             .arg(release,qVersion(),QSysInfo::prettyProductName(),p.dir,cloud?p.speech.cloudModel:p.model,
                  cloud?"nuvem":(path.isEmpty()?"indisponível":path),
-                 cloud?"nuvem":preferredDevice(p.speech.device),
-                 speechBackends().join(", ")));
+                 cloud?"nuvem":tiny?"CPU":preferredDevice(p.speech.device),
+                 tiny?QString("cpu"):speechBackends().join(", ")));
     }
     if(cmd=="detect"){
         Detector detector;

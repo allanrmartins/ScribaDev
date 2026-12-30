@@ -1,5 +1,6 @@
 #pragma once
 #include "qt_view.hpp"
+#include "preferences_fleurs.hpp"
 #include "timeline.hpp"
 #include <QtGui/QIcon>
 #include <QtWidgets/QTextBrowser>
@@ -172,14 +173,18 @@ public:
         machine->addStretch(1);
         nav(machine,"_machine_next","Continuar");
         auto model=page(QStringLiteral("Modelo de transcrição"),QStringLiteral(
-            "Modelos maiores transcrevem melhor, mas pesam mais. A opção marcada é a recomendada para a sua máquina."));
-        auto radios=keep("_model_group",new QButtonGroup(model->parentWidget()));
-        for (size_t i=0;i<models.size();++i) {
-            auto radio=keep("_model_"+std::to_string(i),new QRadioButton(text(models[i])));
-            radios->addButton(radio);
-            model->addWidget(radio);
-        }
-        model->addStretch(1);
+            "Escolha um modelo para transcrever localmente. A recomendação considera o hardware desta máquina."));
+        QStringList ids;
+        for (const auto& id:models) ids<<text(id);
+        auto comparison=keep("_comparison",new FleursTable(t,ids));
+        keep("_model_group",comparison->group);
+        for (size_t i=0;i<models.size();++i)
+            keep("_model_"+std::to_string(i),comparison->button(int(i)));
+        model->addWidget(comparison,1);
+        auto language=keep("_tiny_language",new QComboBox);
+        language->setAccessibleName("Idioma do TinyASR");
+        language->hide();
+        model->addWidget(language);
         auto buttons=row();
         buttons->addWidget(button("_model_back","Voltar"));
         buttons->addStretch(1);

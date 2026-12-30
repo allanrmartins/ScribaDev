@@ -6,7 +6,11 @@
 
 namespace scriba::pure {
 
+class SpeechCache;
+std::shared_ptr<SpeechCache> createSpeechCache();
+
 struct SpeechOptions {
+    std::shared_ptr<SpeechCache> cache;
     QString engine = "local", language = "pt", hotwords;
     QString device = "auto";
     QString cloudBaseUrl, cloudApiKey, cloudModel = "whisper-large-v3-turbo";
@@ -46,6 +50,9 @@ public:
     void stop();
     bool active() const;
 };
+
+// Only call on a background worker. A missing optional plugin is never downloaded here.
+void prepareTinySpeech(const QString& path,const SpeechOptions& options);
 
 // Synchronous. Invoke on a worker thread. Only engine="cloud" allows
 // audio uploads. No fallback between providers, even on failure.

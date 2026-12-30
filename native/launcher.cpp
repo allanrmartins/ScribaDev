@@ -9,8 +9,6 @@
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #endif
-#define STRINGIFY1(x) #x
-#define STRINGIFY(x) STRINGIFY1(x)
 namespace fs=std::filesystem;
 
 #ifdef _WIN32
@@ -54,7 +52,7 @@ static int launch(const fs::path& exe,int argc,Arg** argv) {
         try {
             scriba::index::Strings args;
             for (int i=1;i<argc;++i) args.push_back(utf8(argv[i]));
-            if (auto output=scriba::cli::dispatch(args,STRINGIFY(SCRIBA_VERSION)))
+            if (auto output=scriba::cli::dispatch(args,SCRIBA_VERSION))
                 return write_result(*output);
         } catch (const std::exception&) {
             // Desktop commands provide diagnostics for incompatible database versions.

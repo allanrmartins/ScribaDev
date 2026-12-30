@@ -1,4 +1,5 @@
 #include "speech.hpp"
+#include "tiny_engine.hpp"
 #ifdef __APPLE__
 #include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/ps/IOPSKeys.h>
@@ -51,6 +52,41 @@
 #include <thread>
 
 namespace scriba::pure {
+// A desktop session owns at most one idle model. Never share a mutable
+// configuration or a decoder with another recording or concurrent preview.
+class SpeechCache {
+    std::mutex mutex;
+    QString path;
+    std::shared_ptr<tiny::Model> resident;
+public:
+    std::shared_ptr<tiny::Model> acquire(const QString& file,const QByteArray& lang,int threads) {
+        std::lock_guard lock(mutex);
+        const auto dir=QFileInfo(file).absolutePath();
+        tiny::Snapshot ids;
+        if (resident && (path!=file || !tiny::snapshot(dir,ids) || ids!=resident->ids ||
+                         resident->automatic()!=lang.isEmpty()))
+            resident.reset();
+        if (resident && resident.use_count()==1) {
+            resident->configure(lang,threads);
+            return resident;
+        }
+        auto fresh=std::make_shared<tiny::Model>(tiny::verifyPackage(file,lang.isEmpty()),lang,threads);
+        if (!resident) {
+            path=file;
+            resident=fresh;
+        }
+        return fresh;
+    }
+};
+std::shared_ptr<SpeechCache> createSpeechCache() {return std::make_shared<SpeechCache>();}
+
+static std::shared_ptr<tiny::Model> acquireTiny(const std::shared_ptr<SpeechCache>& cache,
+        const QString& path,const QString& code,int threads) {
+    const auto lang=tiny::Model::normalize(code);
+    if (cache) return cache->acquire(path,lang,threads);
+    return std::make_shared<tiny::Model>(tiny::verifyPackage(path,lang.isEmpty()),lang,threads);
+}
+
 namespace {
 int availableCpuThreads() {
     int count = std::max(1, QThread::idealThreadCount());
@@ -300,7 +336,7 @@ public:
 };
 
 
-// One low-priority worker owns both streams and one Whisper context.
+// One low-priority worker owns both streams and one shared model.
 // No live inference, file reads or locks on the audio callback threads.
 struct Preview {
     std::mutex mutex;
@@ -309,6 +345,7 @@ struct Preview {
     QList<LiveLine> lines;
     QString error;
     QByteArray language, prompt;
+    std::shared_ptr<SpeechCache> cache;
     bool vocabFix = true;
     int threads = 0;
     std::thread worker;
@@ -408,6 +445,7 @@ void Recorder::startLive(const QString& model, const SpeechOptions& opts) {
     preview->language = opts.language.trimmed().toLower().toUtf8();
     preview->prompt = opts.hotwords.trimmed().toUtf8();
     preview->threads = opts.cpuThreads;
+    preview->cache = opts.cache;
     preview->vocabFix = opts.vocabFix;
     try {
         preview->worker = std::thread([state = session.get(), model, instance = preview.get()] {
@@ -459,6 +497,7 @@ namespace {
 QString resolveModel(const QString& model) {
     const auto override = qEnvironmentVariable("SCRIBA_WHISPER_MODEL");
     if (QFileInfo(model).isAbsolute() && QFileInfo(model).isFile()) return model;
+    if (model=="tinyasr" || tiny::isModel(model)) fail("Instale o plugin TinyASR em Configurações antes de transcrever.");
     if (!override.isEmpty() && QFileInfo(override).isFile()) return override;
     auto file = model.isEmpty() ? QString("large-v3-turbo") : model;
     if (file.contains('/') || file.contains('\\') || file.contains("..")) fail("Modelo indisponível: " + model);
@@ -653,6 +692,61 @@ std::vector<float> readSamples(Input& file, const WaveInfo& wav, uint64_t frames
     return result;
 }
 
+// Full-context TinyASR, streamed from disk in whole seconds to preserve the
+// resampling phase at 44.1 kHz. A separate decoder owns each track's clock.
+double decodeTiny(tiny::Model& model, Timeline& timeline, const QString& path,
+                  const SpeechOptions& cfg, QString& language) {
+    AudioFile source(path);
+    const auto& fmt=source.format;
+    const auto& api=model.api;
+    std::unique_ptr<tiny::tinyasr_file,decltype(api.tinyasr_file_free)> file(nullptr,api.tinyasr_file_free);
+    double skipped=0;
+    const auto prompt=cfg.hotwords.trimmed().toUtf8();
+    const auto duration=double(fmt.frames)/fmt.rate;
+    auto drain=[&]{
+        while (const auto* encoded=api.tinyasr_file_next(file.get())) {
+            tiny::Phrase phrase;
+            auto flush=[&]{
+                if (phrase.text.isEmpty()) return;
+                const auto start=skipped+phrase.start;
+                const auto end=std::min(duration,skipped+phrase.end);
+                if (end>start) timeline.append(start,end,phrase.text.toStdString());
+                phrase={};
+            };
+            for (const auto& value : tiny::array(encoded)) {
+                const auto word=value.toObject();
+                if (!phrase.text.isEmpty() && (word["start"].toDouble()-phrase.end>0.6 ||
+                    phrase.end-phrase.start>=3.0 || phrase.text.endsWith('.') ||
+                    phrase.text.endsWith('?') || phrase.text.endsWith('!'))) flush();
+                phrase.add(word);
+            }
+            flush();
+        }
+    };
+    for (uint64_t frame=0;frame<fmt.frames;) {
+        auto n=std::min<uint64_t>(fmt.frames-frame,fmt.rate*uint64_t(!file && model.automatic()?15:2));
+        const auto audio=readSamples(source,fmt,n);
+        frame+=n;
+        if (audio.empty()) continue;
+        if (!file) {
+            const auto lang=model.detect(audio);
+            if (lang.isEmpty()) { skipped=double(frame)/fmt.rate; continue; }
+            language=QString::fromLatin1(lang);
+            char error[512]{};
+            file.reset(api.tinyasr_file_new(model.get(),lang.constData(),std::clamp(cfg.beamSize,0,8),error,sizeof error));
+            if (!file) fail("TinyASR: "+QString::fromUtf8(error));
+            if (!prompt.isEmpty()) api.tinyasr_file_set_context(file.get(),prompt.constData(),nullptr,nullptr,0);
+        }
+        api.tinyasr_file_push(file.get(),audio.data(),audio.size());
+        drain();
+    }
+    if (file) {
+        api.tinyasr_file_finish(file.get());
+        drain();
+    }
+    return duration;
+}
+
 // Downstream clients also consume the legacy .live.jsonl files. Reading
 // only complete PCM frames avoids trusting the still-open WAV header.
 struct Tail {
@@ -668,6 +762,21 @@ struct Tail {
     void writeLine(const QJsonObject& data) {
         auto line = QJsonDocument(data).toJson(QJsonDocument::Compact) + '\n';
         if (output.write(line) != line.size() || !output.flush()) fail(output.errorString());
+    }
+    std::vector<float> streamChunk() {
+        const auto stride=source.channels*2;
+        const auto bytes=input.size();
+        if (bytes<=44) return {};
+        const auto available=uint64_t(bytes-44)/stride;
+        if (available<cursor+source.rate) return {};
+        const auto frames=std::min<uint64_t>((available-cursor)/source.rate,4)*source.rate;
+        if (!input.seek(qint64(cursor*stride+44))) fail(input.errorString());
+        WaveInfo format;
+        format.rate=source.rate;
+        format.channels=source.channels;
+        auto result=readSamples(input,format,frames);
+        cursor+=frames;
+        return result;
     }
     std::vector<float> next() {
         const auto rate = source.rate;
@@ -706,6 +815,39 @@ void Preview::run(const QDir& folder, const QString& model, const Track& mic, co
     const auto path = resolveModel(model);
     Tail first(folder, mic), second(folder, loop);
     const Vocabulary vocab(vocabFix ? QString::fromUtf8(prompt) : QString{});
+    if (tiny::isModel(path)) {
+        const auto limit=std::min(availableCpuThreads(),3);
+        auto asr=acquireTiny(cache,path,QString::fromUtf8(language),std::min(threads>0?threads:2,limit));
+        tiny::Stream channels[]={tiny::Stream(*asr),tiny::Stream(*asr)};
+        QList<LiveLine> committed;
+        while (!cancelled.load()) {
+            auto snapshot=committed;
+            for (Tail* tail : {&first,&second}) {
+                if (cancelled.load()) break;
+                auto& stream=channels[tail==&first?0:1];
+                const auto& source=tail->source;
+                auto samples=tail->streamChunk();
+                auto line=[&](const tiny::Phrase& text){
+                    return LiveLine{source.name,source.offset+text.start,source.offset+text.end,vocab.fix(text.text)};
+                };
+                if (!samples.empty()) stream.push(samples,prompt,[&](const tiny::Phrase& phrase){
+                    auto entry=line(phrase);
+                    tail->writeLine({{"start",entry.start},{"end",entry.end},{"text",entry.text}});
+                    committed.append(entry);
+                    snapshot.append(entry);
+                });
+                if (!stream.partial.text.isEmpty()) snapshot.append(line(stream.partial));
+            }
+            if (committed.size()>40) committed.remove(0,committed.size()-40);
+            std::stable_sort(snapshot.begin(),snapshot.end(),[](const auto& a,const auto& b){return a.start<b.start;});
+            std::unique_lock lock(mutex);
+            lines=std::move(snapshot);
+            wake.wait_for(lock,std::chrono::milliseconds(200),[this]{return cancelled.load();});
+        }
+        first.writeLine({{"done",true}});
+        second.writeLine({{"done",true}});
+        return;
+    }
     Context context(nullptr, &whisper_free);
     auto options = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     options.greedy.best_of = 1;
@@ -986,6 +1128,16 @@ QStringList speechBackends() {
     return result << "cpu";
 }
 
+static int tinyThreads(const SpeechOptions& opts) {
+    const auto limit=availableCpuThreads();
+    return opts.cpuThreads>0 ? std::min(opts.cpuThreads,limit) : std::clamp(limit/3,1,4);
+}
+
+void prepareTinySpeech(const QString& path,const SpeechOptions& opts) {
+    if (opts.cache && opts.engine!="cloud" && tiny::isModel(path))
+        acquireTiny(opts.cache,path,opts.language,tinyThreads(opts));
+}
+
 QString transcribe(const QString& folder, const QString& model, const SpeechOptions& opts) {
     const QDir dir(folder);
     if (folder.isEmpty() || !dir.exists()) fail("Pasta de gravação inválida: " + folder);
@@ -993,6 +1145,8 @@ QString transcribe(const QString& folder, const QString& model, const SpeechOpti
     const auto streams = meta["streams"].toObject();
     const bool cloud = opts.engine.trimmed().toLower() == "cloud";
     const auto modelPath = cloud ? QString{} : resolveModel(model);
+    const bool compact=!cloud && tiny::isModel(modelPath);
+    QJsonObject languages;
     std::unique_ptr<QNetworkAccessManager> network;
     if (cloud) {
         cloudEndpoint(opts);
@@ -1003,7 +1157,8 @@ QString transcribe(const QString& folder, const QString& model, const SpeechOpti
     QString device = cloud ? "cloud" : "cpu";
     QString fallback;
     const Accelerator* gpu = nullptr;
-    if (!cloud && requested != "cpu") {
+    if (compact && requested!="cpu" && requested!="auto") fallback="cpu-only";
+    if (!cloud && !compact && requested != "cpu") {
         for (const auto& candidate : accelerators()) {
             if (requested == "auto" || requested == candidate.backend) {
                 gpu = &candidate;
@@ -1048,13 +1203,19 @@ QString transcribe(const QString& folder, const QString& model, const SpeechOpti
         // Keep all partial results local to one attempt. A CPU retry
         // replays both tracks from zero with a newly loaded context.
         Context context(nullptr, &whisper_free);
-        if (!cloud) context = loadModel(modelPath, gpuIndex);
+        std::shared_ptr<tiny::Model> compactModel;
+        if (compact) {
+            compactModel=acquireTiny(opts.cache,modelPath,opts.language,tinyThreads(opts));
+        } else if (!cloud) context = loadModel(modelPath, gpuIndex);
         Timeline timeline;
         double total = duration;
         for (const auto& source : sources) {
             timeline.track(source.name == "mic" ? "Eu" : "Participantes", source.offset);
-            const auto length = cloud ? decodeCloud(*network, opts, timeline, source.path)
+            QString detected;
+            const auto length = compact ? decodeTiny(*compactModel,timeline,source.path,opts,detected)
+                                      : cloud ? decodeCloud(*network, opts, timeline, source.path)
                                       : decode(context.get(), timeline, source.path, opts);
+            if (!detected.isEmpty()) languages[source.name]=detected;
             total = std::max(total, source.offset + length);
         }
         duration = total;
@@ -1086,7 +1247,7 @@ QString transcribe(const QString& folder, const QString& model, const SpeechOpti
         }
     }
     if (!gpu || !fallback.isEmpty()) timeline = infer(-1);
-    // The Whisper context has been released. Keep the mic label and apply
+    // The decoder has been released. Keep the mic label and apply
     // speaker boundaries before joining adjacent remote transcript turns.
     QJsonObject voices;
     QString voiceError;
@@ -1149,10 +1310,12 @@ QString transcribe(const QString& folder, const QString& model, const SpeechOpti
     meta["duration_seconds"] = duration;
     auto label = QFileInfo(modelPath).completeBaseName();
     if (label.startsWith("ggml-")) label.remove(0, 5);
-    meta["asr_engine"]=cloud?"cloud":"whisper.cpp";
-    meta["whisper_model"] = cloud ? opts.cloudModel.trimmed() : label;
+    meta["asr_engine"]=cloud?"cloud":compact?"tinyasr":"whisper.cpp";
+    if (compact) meta["asr_languages"]=languages;
+    else meta.remove("asr_languages");
+    meta["whisper_model"] = compact ? QString("tinyasr") : cloud ? opts.cloudModel.trimmed() : label;
     meta["whisper_device"] = device;
-    meta["whisper_vad"] = !cloud && opts.vadFilter && !vadModel().isEmpty();
+    meta["whisper_vad"] = compact || (!cloud && opts.vadFilter && !vadModel().isEmpty());
     meta["whisper_device_requested"] = requested;
     if (fallback.isEmpty()) meta.remove("whisper_fallback");
     else meta["whisper_fallback"] = fallback;

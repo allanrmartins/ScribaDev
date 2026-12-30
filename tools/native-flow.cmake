@@ -1,4 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
+if(WIN32)
+    get_filename_component(runtime "${cli}" DIRECTORY)
+    if(EXISTS "${runtime}/Qt6Cored.dll" AND NOT EXISTS "${runtime}/Qt6Core.dll")
+        set(suffix d)
+    endif()
+    include("${CMAKE_CURRENT_LIST_DIR}/../native/check_qt_runtime.cmake")
+endif()
 # Exercise the public command line with a synthetic recording and a fresh profile.
 string(RANDOM LENGTH 14 ALPHABET "0123456789abcdef" nonce)
 set(home "${CMAKE_CURRENT_BINARY_DIR}/test-profile-${nonce}")

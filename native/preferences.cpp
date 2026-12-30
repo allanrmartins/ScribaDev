@@ -240,6 +240,13 @@ template<class F> QPushButton* action(const QString& text, QWidget* owner,F fn) 
 
 using ui::AnimatedCheck;
 
+// The downloadable TinyASR pack covers four languages. An empty value is
+// the existing "detect automatically" setting and delegates to TinyLID.
+static bool tinyLanguage(QString language) {
+    const auto code=language.trimmed().toLower().replace('_','-').section('-',0,0);
+    return code.isEmpty() || code=="auto" || code=="pt" || code=="en" || code=="es" || code=="it";
+}
+
 class PrintKey final : public QWidget {
     QLineEdit* display=new QLineEdit;
     QPushButton *change=new QPushButton, *reset=new QPushButton("Padrão");
@@ -353,7 +360,9 @@ class Preferences final : public QWidget {
     bool skipVoiceSetup=false;
     unsigned probeGeneration=0;
     QString suggestedDevice="cpu",previousModel;
-    QStringList models={"tiny","base","small","medium","large-v3-turbo"};
+    QStringList models=ui::fleursIds();
+    std::function<void()> refreshInstalled;
+    QString suggestedModel;
 #ifdef _WIN32
     std::unique_ptr<capture::Input> mic, output;
 #elif defined(__APPLE__)
@@ -422,10 +431,9 @@ class Preferences final : public QWidget {
 #endif
             } catch(const std::exception& e) { menu->setToolTip(QString::fromUtf8(e.what())); }
         } else if (type=="list_choice") {
-            for (auto& m:QStringList{"tiny","base","small","medium","large-v3","large-v3-turbo"})
-                menu->addItem(m,m);
+            for (const auto& item:ui::fleursCatalog()) menu->addItem(item.name,item.id);
         } else if (type=="_STT_ENGINES") {
-            menu->addItem("Local (Whisper)","local");
+            menu->addItem("Local (Whisper ou TinyASR)","local");
 #ifdef __APPLE__
             menu->addItem("Apple (macOS 26+, no Mac)","apple");
 #endif
@@ -673,6 +681,29 @@ class Preferences final : public QWidget {
             } catch (const std::exception& e) { status->setText(QString::fromUtf8(e.what())); }
         });
     }
+    void compareModels(QComboBox* model) {
+        QDialog dialog(this);
+        dialog.setWindowTitle("ScribaDev — Modelo de transcrição");
+        dialog.resize(740,540);
+        auto layout=new QVBoxLayout(&dialog);
+        layout->setContentsMargins(20,16,20,16);
+        auto ids=ui::fleursIds();
+        const auto current=model->currentData().toString();
+        if (!ids.contains(current)) ids<<current;
+        auto table=new ui::FleursTable(theme,ids);
+        table->button(ids.indexOf(current))->setChecked(true);
+        table->recommend(suggestedModel);
+        layout->addWidget(table,1);
+        auto buttons=row();
+        buttons->addWidget(action("Cancelar",&dialog,[&]{dialog.reject();}));
+        buttons->addStretch();
+        auto use=action("Escolher modelo",&dialog,[&]{dialog.accept();});
+        use->setProperty("kind","primary");
+        buttons->addWidget(use);
+        layout->addLayout(buttons);
+        if (dialog.exec()==QDialog::Accepted)
+            model->setCurrentIndex(model->findData(table->selection()));
+    }
     void transcription(const Config& cfg) {
         auto root=form("Transcrição");
         populate(root,cfg,"f","whisper.");
@@ -684,9 +715,20 @@ class Preferences final : public QWidget {
         auto cloud=form("Nuvem",root);
         populate(cloud,cfg,"cl");
         auto local=form("Whisper",root);
-        auto reserve=note("Com a Apple escolhida, o Whisper é a reserva: entra só se o motor da Apple falhar.");
+        auto reserve=note("Se a transcrição da Apple falhar, o modelo local será usado.");
         local->addRow(reserve);
         populate(local,cfg,"wh");
+        auto model=choices["whisper.model"];
+        auto device=choices["whisper.device"];
+        auto language=choices["whisper.language"];
+        auto scores=note("");
+        scores->setTextFormat(Qt::PlainText);
+        auto comparison=row();
+        comparison->addWidget(scores,1);
+        comparison->addWidget(action("Comparar modelos…",this,[this,model]{compareModels(model);}));
+        local->insertRow(2,comparison);
+        auto tinyInfo=note("");
+        local->addRow(tinyInfo);
         auto advanced=new QWidget;
         auto extra=new QFormLayout(advanced);
         extra->setContentsMargins(0,0,0,0);
@@ -716,13 +758,27 @@ class Preferences final : public QWidget {
         auto engine=choices["whisper.engine"];
         auto sync=[=] {
             auto motor=engine->currentData().toString();
+            const auto entry=ui::fleursModel(model->currentData().toString());
+            const bool compact=entry.id=="tinyasr";
+            scores->setText("FLEURS em português (WER / CER) · "+entry.metrics());
+            local->setRowVisible(device,!compact);
+            local->setRowVisible(tinyInfo,compact);
+            local->setRowVisible(wrapper,!compact);
+            if (compact)
+                tinyInfo->setText(tinyLanguage(language->currentData().toString())
+                    ? "CPU · O plugin opcional inclui TinyLID para detecção automática de idioma. "
+                      "Se necessário, o download será solicitado ao salvar."
+                    : "Idioma incompatível. Escolha português, inglês, espanhol, italiano ou detecção automática.");
             if (apple) root->setRowVisible(apple->parentWidget(),motor=="apple");
             root->setRowVisible(cloud->parentWidget(),motor=="cloud");
             root->setRowVisible(local->parentWidget(),motor!="cloud");
             local->setRowVisible(reserve,motor=="apple");
-            static_cast<QGroupBox*>(local->parentWidget())->setTitle(motor=="apple" ? "Whisper (reserva)" : "Whisper");
+            QString title=compact?"TinyASR":"Whisper";
+            if (motor=="apple") title+=" (reserva)";
+            static_cast<QGroupBox*>(local->parentWidget())->setTitle(title);
         };
-        connect(engine,&QComboBox::currentIndexChanged,this,sync);
+        for (auto combo:{engine,model,language})
+            connect(combo,&QComboBox::currentIndexChanged,this,sync);
         sync();
     }
     void learned(QFormLayout* root) {
@@ -1055,7 +1111,7 @@ private:
         root->addRow(note("Licença: MIT © Allan Martins e contribuidores"));
         auto actions=row();
         actions->addWidget(action("O que há de novo",this,[]{QDesktopServices::openUrl(QUrl("https://github.com/allanrmartins/ScribaDev/releases"));}));
-        actions->addWidget(action("Verificar atualizações",this,[]{QDesktopServices::openUrl(QUrl("https://github.com/allanrmartins/ScribaDev/releases/latest"));}));
+        actions->addWidget(action("Verificar atualizações",this,[]{QDesktopServices::openUrl(QUrl("https://github.com/allanrmartins/ScribaDev/releases"));}));
         actions->addStretch();
         root->addRow(actions);
         auto status=note("");
@@ -1069,13 +1125,15 @@ private:
             root->addRow(line);
             return line;
         };
-        component("Interface","Qt "+QString(qVersion())+" · C++17");
+        component("Interface","Qt "+QString(qVersion())+" · C++20");
         auto stt=component("Transcrição","whisper.cpp 1.8.2");
         auto voices=component("Diarização","Verificando os modelos locais…");
         component("Sistema",QSysInfo::prettyProductName()+" · "+QSysInfo::currentCpuArchitecture());
         auto gpu=component("GPU","Analisando sua máquina…");
         auto device=choices["whisper.device"];
-        probe([this,stt,gpu,device,engine,voices](const Hardware& machine){
+        auto model=choices["whisper.model"];
+        probe([this,stt,gpu,device,engine,voices,model](const Hardware& machine){
+            suggestedModel=recommendSpeech(machine).model;
             const bool ready=machine.voiceError.isEmpty();
             voices->setText("<b>Diarização:</b> "+(ready ? voiceEngine : machine.voiceError).toHtmlEscaped());
             voiceStatus->setText(ready ? "pyannote 3.0 + WeSpeaker ResNet34 LM · CPU" : machine.voiceError);
@@ -1092,24 +1150,26 @@ private:
             else if (available.contains("metal")) name+=" (Metal disponível para transcrição)";
             else if (machine.nvidia) name+=" (CUDA indisponível)";
             gpu->setText("<b>GPU:</b> "+name.toHtmlEscaped());
-            auto model=qobject_cast<QStandardItemModel*>(device->model());
-            for (int i=0;model && i<device->count();++i) {
+            auto devices=qobject_cast<QStandardItemModel*>(device->model());
+            for (int i=0;devices && i<device->count();++i) {
                 auto value=device->itemData(i).toString();
                 if ((value=="cuda" || value=="metal") && !available.contains(value)) {
-                    model->item(i)->setEnabled(false);
-                    model->item(i)->setToolTip("Indisponível neste computador ou nesta compilação.");
+                    devices->item(i)->setEnabled(false);
+                    devices->item(i)->setToolTip("Indisponível neste computador ou nesta compilação.");
                 }
             }
-            auto label=[stt,device,engine,available]{
+            auto label=[stt,device,engine,available,model]{
                 auto selected=device->currentData().toString();
                 auto actual=preferredDevice(selected,available);
                 stt->setText(engine->currentData().toString()=="cloud"
                     ? "<b>Transcrição:</b> nuvem (Groq / OpenAI-compat)"
+                    : model->currentData().toString()=="tinyasr" ? "<b>Transcrição:</b> TinyASR + TinyLID · CPU"
                     : "<b>Transcrição:</b> whisper.cpp 1.8.2 · "+actual);
                 device->setToolTip((selected=="cuda" || selected=="metal") && actual=="CPU"
                     ? "A GPU escolhida está indisponível. A transcrição usará a CPU."
                     : "Dispositivo disponível para a transcrição: "+actual);
             };
+            connect(model,&QComboBox::currentIndexChanged,this,label);
             connect(device,&QComboBox::currentIndexChanged,this,label);
             connect(engine,&QComboBox::currentIndexChanged,this,label);
             label();
@@ -1124,7 +1184,6 @@ private:
 #else
         component("Compressão de áudio","gravação em WAV sem compressão");
 #endif
-        auto model=choices["whisper.model"];
         auto installed=component("Modelo local","");
         auto refresh=[this,model,installed]{
             auto name=model->currentData().toString();
@@ -1132,6 +1191,7 @@ private:
             installed->setText("<b>Modelo local:</b> "+name.toHtmlEscaped()+" — "+(path.isEmpty() ? "não baixado" : "instalado"));
             installed->setToolTip(QDir::toNativeSeparators(path));
         };
+        refreshInstalled=refresh;
         connect(model,&QComboBox::currentIndexChanged,this,refresh);
         refresh();
         auto download=row();
@@ -1147,6 +1207,21 @@ private:
     }
     void save() {saveSettings(false);}
     bool saveSettings(bool activateTimesheet) {
+        if (inputs["whisper.engine"]().toString()!="cloud" && inputs["whisper.model"]().toString()=="tinyasr") {
+            if (!tinyLanguage(inputs["whisper.language"]().toString())) {
+                tabs->setCurrentIndex(1);
+                choices["whisper.language"]->setFocus();
+                control<QLabel>("_saved")->setText("Escolha um idioma compatível com o TinyASR antes de salvar.");
+                return false;
+            }
+            bool ready=false;
+            if (!attempt([&]{ready=!modelPath(profile,"tinyasr",this).isEmpty();})) return false;
+            refreshInstalled();
+            if (!ready) {
+                control<QLabel>("_saved")->setText("Download não concluído. Configurações preservadas.");
+                return false;
+            }
+        }
         return attempt([&]{
             Config latest(profile);
             for(auto& field:detail::fields) {
@@ -1157,6 +1232,9 @@ private:
                 if (value!=initial[key] || (!secret && !latest.get(key,{}).isValid()))
                     latest.put(key,value,secret);
             }
+            if (latest.get("whisper.model","").toString()=="tinyasr" &&
+                latest.get("whisper.engine","local").toString()!="cloud")
+                latest.put("whisper.device","auto");
             latest.put("whisper.hotwords",inputs["whisper.hotwords"]());
             if (activateTimesheet) latest.put("timesheet.enabled",true);
             latest.save();
@@ -1216,12 +1294,13 @@ private:
             control<QPushButton>("_voices_next")->setEnabled(false);
             return;
         }
-        QString model=defaultModel;
-        for (int i=0;i<models.size();++i)
-            if (control<QRadioButton>("_model_"+std::to_string(i))->isChecked()) model=models[i];
+        const auto model=control<ui::FleursTable>("_comparison")->selection();
+        if (model.isEmpty()) return;
         stack->setCurrentIndex(4);
+        const auto title=ui::fleursModel(model).name;
+        control<QLabel>("_dl_summary")->setTextFormat(Qt::PlainText);
         control<QLabel>("_dl_summary")->setText(modelPath(profile,model,nullptr).isEmpty()
-            ? "Verificando o modelo Whisper "+model+"." : "Whisper "+model+" já está instalado.");
+            ? "Verificando o modelo "+title+"." : title+" já instalado.");
         control<QProgressBar>("_bar")->setRange(0,0);
         QTimer::singleShot(0,this,[this,voices,voiceError,model,stack]{
             bool ok=false;
@@ -1230,20 +1309,34 @@ private:
             if (!attempt([&]{
                 auto current=Config(profile);
                 auto engine=current.get("whisper.engine","local").toString();
-                ok=engine=="cloud" || !modelPath(profile,model,this).isEmpty();
-                // Reread after the download's nested event loop. An existing
-                // working model survives a cancellation or an invalid response.
+                const bool compact=model=="tinyasr";
+                const bool advanced=control<QRadioButton>("_rb_custom")->isChecked();
+                ok=(engine=="cloud" && !advanced) || !modelPath(profile,model,this).isEmpty();
+                // A cancelled optional plugin must never become the configured model.
+                if (!ok && compact) return;
                 Config latest(profile);
                 auto previous=latest.get("whisper.model","").toString().trimmed();
-                if (ok || previous.isEmpty()) latest.put("whisper.model",model);
-                else effective=previous;
-                if (!latest.get("whisper.device",{}).isValid())
+                if (ok) latest.put("whisper.model",model);
+                else effective=previous.isEmpty()?QString(defaultModel):previous;
+                if (compact && (advanced || engine!="cloud")) {
+                    latest.put("whisper.device","auto");
+                    if (advanced) {
+                        latest.put("whisper.language",control<QComboBox>("_tiny_language")->currentData());
+                        latest.put("whisper.engine","local");
+                    }
+                } else if (!latest.get("whisper.device",{}).isValid())
                     latest.put("whisper.device",suggestedDevice);
                 if (voices) latest.put("diarization.enabled",true);
                 enabled=latest.get("diarization.enabled",false).toBool();
                 latest.save();
             })) {
-                stack->setCurrentIndex(3);
+                if (model=="tinyasr") control<QRadioButton>("_rb_custom")->setChecked(true);
+                stack->setCurrentIndex(model=="tinyasr"?2:3);
+                return;
+            }
+            if (!ok && model=="tinyasr") {
+                control<QRadioButton>("_rb_custom")->setChecked(true);
+                stack->setCurrentIndex(2);
                 return;
             }
             control<QProgressBar>("_bar")->setRange(0,1000);
@@ -1258,26 +1351,36 @@ private:
     void setupPage() {
         setWindowTitle("ScribaDev - Primeiros passos");
         setMinimumSize(620,520);
-        std::vector<std::string> labels={
-            "tiny  ·  ~75 MB  ·  o mais rápido, qualidade básica",
-            "base  ·  ~140 MB  ·  rápido, qualidade simples",
-            "small  ·  ~460 MB  ·  equilíbrio bom em CPU",
-            "medium  ·  ~1500 MB  ·  qualidade alta, CPU forte ou GPU",
-            "large-v3-turbo  ·  ~1500 MB  ·  a melhor qualidade (GPU/Apple Silicon)"};
-        previousModel=Config(profile).get("whisper.model","").toString().trimmed();
-        if (!previousModel.isEmpty() && !models.contains(previousModel)) {
-            models.append(previousModel);
-            labels.push_back((previousModel+"  ·  modelo configurado").toStdString());
-        }
-        controls=ui::preferences(reinterpret_cast<uintptr_t>(this),theme,true,labels);
+        const Config config(profile);
+        previousModel=config.get("whisper.model","").toString().trimmed();
+        if (!previousModel.isEmpty() && !models.contains(previousModel)) models.append(previousModel);
+        std::vector<std::string> ids;
+        for (const auto& id:models) ids.push_back(id.toStdString());
+        controls=ui::preferences(reinterpret_cast<uintptr_t>(this),theme,true,ids);
+        auto language=control<QComboBox>("_tiny_language");
+        language->addItem("TinyASR · CPU · Detectar idioma com TinyLID","");
+        language->addItem("TinyASR · CPU · Português","pt");
+        language->addItem("TinyASR · CPU · Inglês","en");
+        language->addItem("TinyASR · CPU · Espanhol","es");
+        language->addItem("TinyASR · CPU · Italiano","it");
+        const auto code=config.get("whisper.language","pt").toString().trimmed().toLower().replace('_','-').section('-',0,0);
+        language->setCurrentIndex(qMax(0,language->findData(code)));
+        auto tiny=control<ui::FleursTable>("_comparison")->button(models.indexOf("tinyasr"));
+        connect(tiny,&QRadioButton::toggled,language,&QComboBox::setVisible);
         auto stack=control<QStackedWidget>("_stack");
         auto bind=[this](const char* name,auto fn){
             connect(control<QPushButton>(name),&QPushButton::clicked,this,fn);
         };
         bind("_deal_next",[stack]{stack->setCurrentIndex(1);});
         bind("_machine_next",[this,stack]{
-            if (!control<QRadioButton>("_rb_express")->isChecked()) stack->setCurrentIndex(2);
-            else if (skipVoiceSetup) download(false);
+            if (!control<QRadioButton>("_rb_express")->isChecked()) {
+                stack->setCurrentIndex(2);
+                return;
+            }
+            // Going back from Advanced and choosing Express must undo a pending selection.
+            auto active=previousModel.isEmpty()?suggestedModel:previousModel;
+            control<ui::FleursTable>("_comparison")->button(models.indexOf(active))->setChecked(true);
+            if (skipVoiceSetup) download(false);
             else stack->setCurrentIndex(3);
         });
         bind("_model_back",[stack]{stack->setCurrentIndex(1);});
@@ -1308,15 +1411,10 @@ public:
         const auto selected=previousModel.isEmpty() ? suggestion.model : previousModel;
         if (selected!=suggestion.model)
             suggestion.reasons<<"O modelo já configurado ("+selected+") será mantido. Use a instalação avançada para trocar.";
-        for (int i=0;i<models.size();++i) {
-            auto choice=control<QRadioButton>("_model_"+std::to_string(i));
-            bool recommended=models[i]==suggestion.model;
-            choice->setText(choice->text().section("  ← recomendado",0,0)+(recommended ? "  ← recomendado" : ""));
-            if (models[i]==selected) choice->setChecked(true);
-            auto font=choice->font();
-            font.setBold(recommended);
-            choice->setFont(font);
-        }
+        suggestedModel=suggestion.model;
+        auto comparison=control<ui::FleursTable>("_comparison");
+        comparison->recommend(suggestedModel);
+        comparison->button(models.indexOf(selected))->setChecked(true);
         const bool ready=machine.voiceError.isEmpty();
         if (!ready) suggestion.reasons<<machine.voiceError;
         else if (skipVoiceSetup)
@@ -1490,7 +1588,7 @@ void previewSetup(QWidget* wizard,int cores,int ramGB,int diskGB) {
     if (auto page=dynamic_cast<Preferences*>(wizard)) page->recommend(machine);
 }
 
-void verifyPreferences(const QString& profile,const Tokens& theme) {
+void verifyPreferences(const QString& profile,const Tokens& theme,const QString& screenshots) {
     auto require=[](bool ok,const char* message){
         if (!ok) throw std::runtime_error(message);
     };
@@ -1560,8 +1658,35 @@ void verifyPreferences(const QString& profile,const Tokens& theme) {
         throw std::runtime_error(("Botão ausente: "+text).toStdString());
     };
     auto engine=page.findChild<QComboBox*>("whisper.engine");
-    require(page.findChild<QComboBox*>("whisper.model")->currentData().toString()==defaultModel,
-            "Modelo padrão das configurações");
+    auto model=page.findChild<QComboBox*>("whisper.model");
+    require(model->currentData().toString()==defaultModel,"Modelo padrão das configurações");
+    require(model->findData("tinyasr")>=0 && model->findData("tiny")>=0,
+            "TinyASR opcional e Whisper Tiny são modelos diferentes");
+    require(tinyLanguage("pt-BR") && tinyLanguage("auto") && tinyLanguage("") &&
+            tinyLanguage("en") && tinyLanguage("es") && tinyLanguage("it") && !tinyLanguage("fr"),
+            "Idiomas disponíveis no plugin e identificação por TinyLID");
+    auto language=page.findChild<QComboBox*>("whisper.language");
+    auto device=page.findChild<QComboBox*>("whisper.device");
+    model->setCurrentIndex(model->findData("tinyasr"));
+    language->setCurrentIndex(language->findData("fr"));
+    button(page,"Salvar");
+    require(changes==0 && !Config(folder).get("whisper.model",{}).isValid() && device->isHidden(),
+            "Idioma incompatível deve preservar perfil e impedir o download");
+    language->setCurrentIndex(language->findData("pt"));
+    bool confirmedPrompt=false;
+    QTimer::singleShot(0,&page,[&] {
+        if (auto dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            confirmedPrompt=dialog->windowTitle().contains("TinyASR") &&
+                (screenshots.isEmpty() || dialog->grab().save(screenshots+"/tinyasr-download.png"));
+            dialog->reject();
+        }
+    });
+    button(page,"Salvar");
+    require(confirmedPrompt && changes==0 && !Config(folder).get("whisper.model",{}).isValid()
+            && !QFileInfo::exists(folder+"/plugins/tinyasr"),
+            "Cancelar o download do TinyASR deve preservar a configuração e o perfil");
+    model->setCurrentIndex(model->findData(defaultModel));
+    require(!device->isHidden(),"Restaurar opções de dispositivo ao voltar para Whisper");
     engine->setCurrentIndex(engine->findData("cloud"));
     auto words=page.findChild<QPlainTextEdit*>("whisper.hotwords");
     require(words,"Campo Vocabulário");
@@ -1601,17 +1726,30 @@ void verifyPreferences(const QString& profile,const Tokens& theme) {
 #endif
     Preferences wizard(nullptr,theme,folder,[]{},true);
     previewSetup(&wizard,8,16,100);
-    bool retained=false;
-    for (auto radio:wizard.findChildren<QRadioButton*>())
-        if (radio->isChecked() && radio->text().startsWith(defaultModel)) retained=true;
-    require(retained,"O assistente deve respeitar o modelo salvo em uma configuração existente");
+    auto selected=wizard.findChild<QRadioButton*>("fleurs."+QString(defaultModel));
+    require(selected && selected->isChecked(),"O assistente deve respeitar o modelo salvo em uma configuração existente");
+    auto compact=wizard.findChild<QRadioButton*>("fleurs.tinyasr");
+    auto sort=wizard.findChild<QToolButton*>("sortWer");
+    auto tinyScores=wizard.findChild<QLabel*>("metrics.tinyasr");
+    auto mediumScores=wizard.findChild<QLabel*>("metrics.medium");
+    require(compact && sort && tinyScores && tinyScores->text().simplified()=="6,53% / 2,23%" &&
+            mediumScores && mediumScores->text()=="Sem dados comparáveis",
+            "FLEURS em português deve usar uma única avaliação");
+    compact->click();
+    for (int i=0;i<2;++i) {
+        sort->click();
+        auto row=mediumScores->parentWidget();
+        auto layout=wizard.findChild<QVBoxLayout*>("fleursRows");
+        require(layout && layout->indexOf(row)==layout->count()-1 && compact->isChecked(),
+                "Ordenar sem alterar a seleção nem classificar um modelo sem dados");
+    }
     wizard.setProperty("verifyPreferences",true);
     auto pages=wizard.findChild<QStackedWidget*>();
     require(pages && pages->count()==6 && pages->currentIndex()==0,"Etapas da primeira execução");
     button(*pages->currentWidget(),"Entendi, combinado");
     require(pages->currentIndex()==1,"Recomendações da máquina");
     button(*pages->currentWidget(),"Continuar");
-    require(pages->currentIndex()==3,"Instalação expressa");
+    require(pages->currentIndex()==3 && selected->isChecked(),"Instalação expressa preserva a seleção salva");
     auto voices=pages->currentWidget();
     require(voices->findChildren<QLineEdit*>().isEmpty(),"A diarização local não exige credenciais");
     QPushButton* activate=nullptr;
