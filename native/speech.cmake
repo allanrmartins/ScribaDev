@@ -35,7 +35,8 @@ function(scriba_add_whisper)
         cmake_policy(SET CMP0135 NEW)
     endif()
     FetchContent_Declare(scriba_whisper URL "${archive}"
-        URL_HASH SHA256=bcee25589bb8052d9e155369f6759a05729a2022d2a8085c1aa4345108523077)
+        URL_HASH SHA256=bcee25589bb8052d9e155369f6759a05729a2022d2a8085c1aa4345108523077
+        PATCH_COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/whisper_vad.cmake")
     FetchContent_MakeAvailable(scriba_whisper)
     set(SCRIBA_WHISPER_LICENSE "${scriba_whisper_SOURCE_DIR}/LICENSE" PARENT_SCOPE)
     set(SCRIBA_GGML_SRC "${scriba_whisper_SOURCE_DIR}/ggml/src" PARENT_SCOPE)

@@ -19,6 +19,7 @@
 #endif
 #ifdef _WIN32
 #include <audiopolicy.h>
+#include <bit>
 #endif
 
 #include <QCoreApplication>
@@ -51,6 +52,18 @@
 
 namespace scriba::pure {
 namespace {
+int availableCpuThreads() {
+    int count = std::max(1, QThread::idealThreadCount());
+#ifdef _WIN32
+    // Qt can report the host's full CPU count even when the process has a
+    // smaller affinity mask. Extra ggml workers spin waiting at barriers.
+    DWORD_PTR processMask = 0, systemMask = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &processMask, &systemMask) && processMask)
+        count = std::min(count, std::popcount(processMask));
+#endif
+    return count;
+}
+
 [[noreturn]] void fail(const QString& message) {
     throw std::runtime_error(message.toStdString());
 }
@@ -703,7 +716,7 @@ void Preview::run(const QDir& folder, const QString& model, const Track& mic, co
     options.initial_prompt = prompt.isEmpty() ? nullptr : prompt.constData();
     options.no_context = true;
     options.print_progress = options.print_realtime = options.print_timestamps = options.print_special = false;
-    options.n_threads = std::clamp(QThread::idealThreadCount() / 3, 1, 3);
+    options.n_threads = std::clamp(availableCpuThreads() / 3, 1, 3);
     if (threads > 0) options.n_threads = std::min(options.n_threads, threads);
     options.abort_callback_user_data = &cancelled;
     options.abort_callback = [](void* flag) { return static_cast<std::atomic<bool>*>(flag)->load(); };
@@ -886,7 +899,7 @@ double decode(whisper_context* context, Timeline& timeline, const QString& path,
     const int beam = cfg.beamSize == 0 ? 3 : std::clamp(cfg.beamSize, 1, 8);
     auto opts = whisper_full_default_params(beam == 1 ? WHISPER_SAMPLING_GREEDY : WHISPER_SAMPLING_BEAM_SEARCH);
     opts.n_threads = cfg.cpuThreads > 0 ? std::min(64, cfg.cpuThreads)
-                                        : std::clamp(QThread::idealThreadCount() - 1, 1, 6);
+                                        : std::clamp(availableCpuThreads() - 1, 1, 6);
     opts.beam_search.beam_size = beam;
     if (beam == 1) opts.greedy.best_of = 1;
     opts.language = language.isEmpty() ? "auto" : language.constData();

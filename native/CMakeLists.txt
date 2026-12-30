@@ -65,6 +65,15 @@ if(BUILD_TESTING)
     add_test(NAME local-provider-flow COMMAND check-providers "${public_cli}"
              "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/reuniao_exemplo")
     set_tests_properties(local-provider-flow PROPERTIES TIMEOUT 60)
+
+    # Silero VAD in whisper.cpp 1.8.2 starts four CPU workers per process,
+    # independent of Whisper's decoder thread limit. Share the inference
+    # slot on small runners while allowing unrelated tests to run in parallel.
+    foreach(test IN ITEMS offline-speech offline-speech-no-cuda recording-flow diarization-two-speakers)
+        if(TEST ${test})
+            set_tests_properties(${test} PROPERTIES RESOURCE_LOCK speech_inference)
+        endif()
+    endforeach()
 endif()
 if(MSVC)
     target_link_options(ScribaDevApp PRIVATE /ENTRY:wmainCRTStartup)
