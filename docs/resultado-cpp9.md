@@ -90,9 +90,9 @@ No Windows 11 x64, a suíte local de CPU passou nos 17 testes em 17,61 s. Em uma
 
 O teste com o ZIP extraído usou um perfil vazio e o PATH restrito ao Windows. A CLI baixou, verificou e instalou os arquivos. O TinyLID detectou português nos dois canais. A transcrição continha os rótulos de microfone e participante remoto, com dados de diarização. A verificação rejeitou adulterações dos componentes, inclusive substituições de mesmo tamanho da biblioteca e do TinyLID. Também testamos a instalação por pasta local.
 
-A [validação do Windows no GitHub](https://github.com/parallaxiserror/ScribaDev/actions/runs/52794178134/job/163414897370) passou nos 16 testes em 18,53 s e confirmou o fluxo com o plugin e a instalação silenciosa. O teste adicional da suíte local usa uma gravação com dois locutores.
+A validação no Windows da [versão 1.4.28-native.2](https://github.com/parallaxiserror/ScribaDev/releases/tag/v1.4.28-native.2) passou nos 16 testes em 18,53 s e confirmou o fluxo com o plugin e a instalação silenciosa. O teste adicional da suíte local usa uma gravação com dois locutores.
 
-O [macOS Intel no GitHub](https://github.com/parallaxiserror/ScribaDev/actions/runs/52794178134/job/163414896811) passou nos 14 testes em 130,19 s. O runner verificou o DMG, carregou o plugin publicado e confirmou o português nos dois canais, a transcrição, a diarização e as verificações de integridade. O binário universal do plugin inclui ARM64, mas esse teste carregou a versão x86_64. O GitHub cancelou o [job Apple Silicon](https://github.com/parallaxiserror/ScribaDev/actions/runs/52794178134/job/163414897357) sem iniciar nenhuma etapa por falta de capacidade de execução ARM64. A pré-release do aplicativo para Mac inclui somente a edição Intel.
+No macOS Intel, a [revisão fcc5143](https://github.com/parallaxiserror/ScribaDev/commit/fcc51432ad228a3989016648fee6185ccdb9e09e) passou nos 14 testes em 130,19 s. O runner verificou o DMG, carregou o plugin publicado e confirmou o português nos dois canais, a transcrição, a diarização e as verificações de integridade. O binário universal do plugin inclui ARM64, mas esse teste carregou a versão x86_64. O GitHub cancelou a execução em Apple Silicon sem iniciar nenhuma etapa por falta de capacidade de execução ARM64. A pré-release do aplicativo para Mac inclui somente a edição Intel.
 
 A edição CUDA para arquitetura 8.9 levou 7 min 26 s na etapa Ninja com seis tarefas, sem contar configuração e testes. A suíte local passou nos 18 testes em 18,32 s, incluindo o modo sem CUDA. O diagnóstico do pacote reconheceu a NVIDIA GeForce RTX 4070 Laptop GPU. O TinyASR continua usando CPU em ambas as edições.
 
@@ -109,15 +109,15 @@ No segundo cenário, duplicamos o microfone em `loopback.wav` para verificar o p
 
 ## Validação da integração no fork
 
-A [execução Windows do commit 256afc6](https://github.com/parallaxiserror/ScribaDev/actions/runs/52754410215/job/163279182554) passou nos 14 testes em 12,05 s. O teste `recording-flow` passou em 6,92 s e o `offline-speech` em 5,03 s. A [execução anterior](https://github.com/allanrmartins/ScribaDev/actions/runs/52601464545/job/162784913820) havia atingido o limite de 90 s ao processar a gravação.
+A execução no Windows do [commit 256afc6](https://github.com/parallaxiserror/ScribaDev/commit/256afc6a4f6f688bf38f9d0904fe22548150d10a) passou nos 14 testes em 12,05 s. O teste `recording-flow` passou em 6,92 s e o `offline-speech` em 5,03 s. A [execução anterior](https://github.com/allanrmartins/ScribaDev/actions/runs/52601464545/job/162784913820) havia atingido o limite de 90 s ao processar a gravação.
 
 O ajuste evita a concorrência entre testes de inferência, reduz o número de threads do detector de fala e respeita a afinidade de CPU no Windows. Os limites de tempo foram mantidos. Com duas CPUs lógicas, os mesmos 14 testes passaram em 27,91 s. A suíte local de 15 casos inclui também a amostra pública com dois locutores e passou em 14,59 s.
 
-Na pré-release `v1.4.28-native.1`, os 15 testes locais passaram em 15,32 s. No [Windows do GitHub](https://github.com/parallaxiserror/ScribaDev/actions/runs/52760523222/job/163299809734), os 14 testes passaram em 10,53 s. O teste `recording-flow` levou 6,09 s e o `offline-speech` levou 4,34 s. O instalador foi executado em uma pasta nova e a verificação da interface no aplicativo instalado retornou `UI OK`.
+Na pré-release `v1.4.28-native.1`, os 15 testes locais passaram em 15,32 s. No Windows, a [revisão c8940cb](https://github.com/parallaxiserror/ScribaDev/commit/c8940cb976ef875206a826c8e45db65a78bc9e32) foi testada no GitHub Actions e os 14 testes passaram em 10,53 s. O teste `recording-flow` levou 6,09 s e o `offline-speech` levou 4,34 s. O instalador foi executado em uma pasta nova e a verificação da interface no aplicativo instalado retornou `UI OK`.
 
 ## Large V3 Turbo na pré-release
 
-No Windows x64, o build CUDA com seis tarefas levou 16 min 16 s na etapa Ninja, sem contar configuração e testes. O FTLC compilou o utilitário WAV e a verificação do núcleo. Os 16 testes passaram em 20,32 s. A [execução Windows da tag](https://github.com/parallaxiserror/ScribaDev/actions/runs/52762661576/job/163307098582) passou em 14 testes de CPU em 18,68 s e validou o instalador.
+No Windows x64, o build CUDA com seis tarefas levou 16 min 16 s na etapa Ninja, sem contar configuração e testes. O FTLC compilou o utilitário WAV e a verificação do núcleo. Os 16 testes passaram em 20,32 s. A execução no Windows da [tag v1.4.28-native.1](https://github.com/parallaxiserror/ScribaDev/releases/tag/v1.4.28-native.1) passou em 14 testes de CPU em 18,68 s e validou o instalador.
 
 Processamos o mesmo áudio sintético de 20,26 s com o mesmo executável e `large-v3-turbo` em um perfil de teste. A medição inclui a inicialização da CLI e o carregamento do modelo. Usamos detecção de voz, áudio em WAV e resumo desativado. Após um aquecimento por dispositivo, alternamos a ordem de execução e verificamos o dispositivo efetivo, a transcrição e a nota exportada.
 
@@ -167,9 +167,9 @@ O pacote gerou 360 imagens de 45 estados com quatro temas nas escalas de 100% e 
 
 ## macOS Intel
 
-O [primeiro teste em macOS Intel](https://github.com/parallaxiserror/ScribaDev/actions/runs/52760523222/job/163299809010) passou nos 14 casos em 142,02 s. O aplicativo empacotado retornou `UI OK`, e o teste de transcrição usou Metal sem retornar à CPU. A criação da imagem de disco falhou com `Resource busy`. O script passou a repetir a operação, verificar a imagem e oferecer um ZIP verificado caso o DMG continue indisponível.
+O primeiro teste em macOS Intel da [revisão c8940cb](https://github.com/parallaxiserror/ScribaDev/commit/c8940cb976ef875206a826c8e45db65a78bc9e32) passou nos 14 casos em 142,02 s. O aplicativo empacotado retornou `UI OK`, e o teste de transcrição usou Metal sem retornar à CPU. A criação da imagem de disco falhou com `Resource busy`. O script passou a repetir a operação, verificar a imagem e oferecer um ZIP verificado caso o DMG continue indisponível.
 
-Na [revisão publicada](https://github.com/parallaxiserror/ScribaDev/actions/runs/52762661576/job/163307097982), os 14 testes passaram em 117,31 s, e o teste de duas faixas de áudio confirmou o uso de Metal. O DMG passou em `hdiutil verify`. Após o download, os 115 arquivos da imagem passaram na verificação de integridade. O ensaio Metal usa pesos de teste e um ambiente virtualizado diferente do Windows, o que impede uma comparação direta com a tabela de CUDA.
+Na [revisão publicada da v1.4.28-native.1](https://github.com/parallaxiserror/ScribaDev/commit/ce0b97594cd2dcd203d0f2f41612241ff17572ef), os 14 testes passaram em 117,31 s, e o teste de duas faixas de áudio confirmou o uso de Metal. O DMG passou em `hdiutil verify`. Após o download, os 115 arquivos da imagem passaram na verificação de integridade. O ensaio Metal usa pesos de teste e um ambiente virtualizado diferente do Windows, o que impede uma comparação direta com a tabela de CUDA.
 
 ## Validações pendentes
 
